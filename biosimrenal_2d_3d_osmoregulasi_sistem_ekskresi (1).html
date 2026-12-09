@@ -1,0 +1,3543 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BioSimRenal 2D/3D: Osmoregulasi & Sistem Ekskresi</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <!-- Three.js dengan Fallback CDN & OrbitControls Aman -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js';"></script>
+  <script>
+    function loadOrbitControlsSafe(cb) {
+      if (typeof THREE !== 'undefined' && typeof THREE.OrbitControls !== 'undefined') {
+        if (cb) cb();
+        return;
+      }
+      function injectControls() {
+        if (typeof THREE === 'undefined') {
+          var sCore = document.createElement('script');
+          sCore.src = 'https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js';
+          sCore.onload = injectControls;
+          document.head.appendChild(sCore);
+          return;
+        }
+        var sCtrl = document.createElement('script');
+        sCtrl.src = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js';
+        sCtrl.onload = function () { if (cb) cb(); };
+        sCtrl.onerror = function () {
+          THREE.OrbitControls = function (camera, domElement) {
+            this.target = new THREE.Vector3();
+            this.enableDamping = true;
+            this.dampingFactor = 0.06;
+            this.minDistance = 2;
+            this.maxDistance = 12;
+            var scope = this, dragging = false, prevX = 0, prevY = 0, listeners = {};
+            this.addEventListener = function (type, fn) { (listeners[type] = listeners[type] || []).push(fn); };
+            function emit(type) { (listeners[type] || []).forEach(function (fn) { fn(); }); }
+            domElement.addEventListener('mousedown', function (e) { dragging = true; prevX = e.clientX; prevY = e.clientY; emit('start'); });
+            window.addEventListener('mousemove', function (e) {
+              if (!dragging) return;
+              var dx = (e.clientX - prevX) * 0.008, dy = (e.clientY - prevY) * 0.008;
+              prevX = e.clientX; prevY = e.clientY;
+              var offset = camera.position.clone().sub(scope.target);
+              var sph = new THREE.Spherical().setFromVector3(offset);
+              sph.theta -= dx;
+              sph.phi = Math.max(0.15, Math.min(Math.PI - 0.15, sph.phi - dy));
+              offset.setFromSpherical(sph);
+              camera.position.copy(scope.target).add(offset);
+            });
+            window.addEventListener('mouseup', function () { dragging = false; });
+            domElement.addEventListener('wheel', function (e) {
+              e.preventDefault();
+              emit('start');
+              var offset = camera.position.clone().sub(scope.target);
+              var len = Math.max(scope.minDistance, Math.min(scope.maxDistance, offset.length() * (e.deltaY > 0 ? 1.1 : 0.9)));
+              offset.setLength(len);
+              camera.position.copy(scope.target).add(offset);
+            }, { passive: false });
+            this.update = function () { camera.lookAt(scope.target); };
+          };
+          if (cb) cb();
+        };
+        document.head.appendChild(sCtrl);
+      }
+      injectControls();
+    }
+  </script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      background: radial-gradient(circle at 15% 10%, #151b3b 0%, #090d1f 48%, #060914 100%);
+      color: #f1f5f9;
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* Scrollbar tipis & berwarna */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.6);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: linear-gradient(180deg, #06b6d4, #8b5cf6);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: linear-gradient(180deg, #22d3ee, #ec4899);
+    }
+
+    /* Panel kaca penuh warna */
+    .cockpit-card {
+      background: linear-gradient(160deg, rgba(17, 25, 52, 0.92) 0%, rgba(10, 15, 32, 0.96) 100%);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      box-shadow: 0 8px 28px -10px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .cockpit-left {
+      border-color: rgba(6, 182, 212, 0.35);
+      box-shadow: 0 0 24px -10px rgba(6, 182, 212, 0.35);
+    }
+
+    .cockpit-center {
+      position: relative;
+      background: radial-gradient(circle at 50% 45%, #19264d 0%, #0b1126 65%, #050814 100%);
+      border: 1.5px solid rgba(139, 92, 246, 0.42);
+      box-shadow: 0 0 32px -12px rgba(139, 92, 246, 0.45);
+      overflow: hidden;
+    }
+
+    .cockpit-right {
+      border-color: rgba(244, 63, 94, 0.32);
+      box-shadow: 0 0 24px -10px rgba(244, 63, 94, 0.3);
+    }
+
+    .cockpit-center canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+      touch-action: none;
+    }
+
+    .hotspot-pin {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      z-index: 20;
+      transition: transform 0.2s ease, opacity 0.2s ease;
+      cursor: pointer;
+    }
+    .hotspot-pin:hover {
+      transform: translate(-50%, -50%) scale(1.08);
+      z-index: 30;
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(6, 182, 212, 0.7); }
+      50% { box-shadow: 0 0 0 7px rgba(6, 182, 212, 0); }
+    }
+    .pulse-cyan {
+      animation: pulseGlow 2s infinite;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      background: linear-gradient(90deg, #06b6d4, #8b5cf6, #ec4899);
+      height: 6px;
+      border-radius: 9999px;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #ffffff;
+      cursor: pointer;
+      border: 2.5px solid #06b6d4;
+      box-shadow: 0 0 10px rgba(34, 211, 238, 0.9);
+    }
+  </style>
+</head>
+<body class="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col selection:bg-fuchsia-500/30 selection:text-fuchsia-200">
+
+  <!-- ======================================================================= -->
+  <!-- BLOK 1 (ATAS): MENU UTAMA, 5 TAB MODUL & SUBMENU DINAMIS                -->
+  <!-- ======================================================================= -->
+  <header class="shrink-0 z-40 bg-gradient-to-r from-slate-950 via-[#121938] to-slate-950 border-b border-cyan-500/30 shadow-lg">
+    <div class="max-w-[1600px] mx-auto px-2.5 py-1.5 flex flex-col gap-1.5">
+      <!-- Baris 1: Logo + 5 Tab Modul Utama -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 via-indigo-600 to-rose-500 p-[1.5px] shadow-md shadow-cyan-500/30 shrink-0">
+            <div class="w-full h-full rounded-[10px] bg-slate-950 flex items-center justify-center">
+              <svg viewBox="0 0 48 48" class="w-6 h-6" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Logo BioSimRenal">
+                <defs>
+                  <linearGradient id="kidneyLogoGrad" x1="6" y1="6" x2="34" y2="42" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#fb7185" />
+                    <stop offset="55%" stop-color="#e11d48" />
+                    <stop offset="100%" stop-color="#9f1239" />
+                  </linearGradient>
+                  <linearGradient id="nephronLogoGrad" x1="22" y1="8" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#38bdf8" />
+                    <stop offset="50%" stop-color="#06b6d4" />
+                    <stop offset="100%" stop-color="#facc15" />
+                  </linearGradient>
+                </defs>
+                <path d="M21 8C13.2 8 8 14.3 8 24C8 33.7 13.2 40 21 40C24.5 40 26.2 37.3 25.2 34.2C24.4 31.8 22.2 30.2 22.2 24C22.2 17.8 24.4 16.2 25.2 13.8C26.2 10.7 24.5 8 21 8Z" fill="url(#kidneyLogoGrad)" stroke="#fda4af" stroke-width="1.5" />
+                <path d="M21 20C26.5 20 29 14 34 14C38.5 14 40 18.5 37.5 22.5C35 26.5 35 31 35 36.5C35 39 38.5 39 38.5 36.5V25" stroke="url(#nephronLogoGrad)" stroke-width="2.6" stroke-linecap="round" />
+                <path d="M35 6.5C35 6.5 38.5 10.3 38.5 12.4C38.5 14.3 36.9 15.8 35 15.8C33.1 15.8 31.5 14.3 31.5 12.4C31.5 10.3 35 6.5 35 6.5Z" fill="#38bdf8" />
+              </svg>
+            </div>
+          </div>
+          <div>
+            <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white leading-none">
+              BioSimRenal <span class="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-sky-300 to-emerald-300">2D/3D</span> •
+              <span class="text-transparent bg-clip-text bg-gradient-to-r from-rose-400 via-amber-300 to-fuchsia-400">Osmoregulasi &amp; Ekskresi</span>
+            </h1>
+            <p class="text-[10px] text-cyan-200/75 font-mono mt-0.5">Laboratorium Fisiologi Ginjal &amp; Homeostasis Cairan</p>
+          </div>
+        </div>
+
+        <!-- 5 Tab Navigasi Utama Penuh Warna -->
+        <nav class="flex items-center gap-1 overflow-x-auto py-0.5" aria-label="Menu Utama Modul">
+          <button onclick="switchTab(1)" id="tab-btn-1" class="tab-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition flex items-center gap-1.5 bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-md shadow-cyan-500/30">
+            <i class="fa-solid fa-kidneys"></i>
+            <span>1. Ginjal &amp; Urinaria</span>
+          </button>
+          <button onclick="switchTab(2)" id="tab-btn-2" class="tab-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition flex items-center gap-1.5 bg-slate-900/90 text-amber-300/80 border border-amber-500/25 hover:border-amber-400">
+            <i class="fa-solid fa-microscope"></i>
+            <span>2. Nefron &amp; Urin</span>
+          </button>
+          <button onclick="switchTab(3)" id="tab-btn-3" class="tab-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition flex items-center gap-1.5 bg-slate-900/90 text-sky-300/80 border border-sky-500/25 hover:border-sky-400">
+            <i class="fa-solid fa-arrows-up-down"></i>
+            <span>3. Countercurrent</span>
+          </button>
+          <button onclick="switchTab(4)" id="tab-btn-4" class="tab-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition flex items-center gap-1.5 bg-slate-900/90 text-emerald-300/80 border border-emerald-500/25 hover:border-emerald-400">
+            <i class="fa-solid fa-droplet"></i>
+            <span>4. Regulasi Hormon</span>
+          </button>
+          <button onclick="switchTab(5)" id="tab-btn-5" class="tab-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition flex items-center gap-1.5 bg-slate-900/90 text-fuchsia-300/80 border border-fuchsia-500/25 hover:border-fuchsia-400">
+            <i class="fa-solid fa-fish-fins"></i>
+            <span>5. Komparasi Hewan</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Baris 2 (Submenu Kontekstual Rapat sesuai Modul Aktif) -->
+      <div class="bg-slate-950/80 border border-indigo-500/25 rounded-lg px-2.5 py-1 flex flex-wrap items-center justify-between gap-2">
+        <!-- Submenu Modul 1 -->
+        <div id="submenu-1" class="submenu-bar flex flex-wrap items-center justify-between w-full gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 text-[10px] font-mono font-bold">SUBMENU MODUL 01</span>
+            <span class="text-[11px] font-semibold text-slate-200">Anatomi Makroskopik Ginjal &amp; Jalur Ekskresi Urin</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button onclick="setKidneyRenderMode('3d')" id="kidney-btn-3d" class="px-2.5 py-1 rounded-md text-[11px] font-bold transition flex items-center gap-1.5 bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow">
+              <i class="fa-solid fa-cube"></i> <span>Mode 3D PBR</span>
+            </button>
+            <button onclick="setKidneyRenderMode('2d')" id="kidney-btn-2d" class="px-2.5 py-1 rounded-md text-[11px] font-bold transition flex items-center gap-1.5 bg-slate-800/90 text-slate-300 hover:text-white">
+              <i class="fa-solid fa-layer-group"></i> <span>Mode 2D Medis</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Submenu Modul 2 -->
+        <div id="submenu-2" class="submenu-bar hidden flex-wrap items-center justify-between w-full gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30 text-[10px] font-mono font-bold">SUBMENU MODUL 02</span>
+            <span class="text-[11px] font-semibold text-slate-200">Nefron &amp; 3 Tahap Pembentukan Urin (Filtrasi • Reabsorpsi • Sekresi)</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button onclick="setNephronRenderMode('3d')" id="nephron-btn-3d" class="px-2.5 py-1 rounded-md text-[11px] font-bold transition flex items-center gap-1.5 bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow">
+              <i class="fa-solid fa-cube"></i> <span>Nefron 3D</span>
+            </button>
+            <button onclick="setNephronRenderMode('2d')" id="nephron-btn-2d" class="px-2.5 py-1 rounded-md text-[11px] font-bold transition flex items-center gap-1.5 bg-slate-800/90 text-slate-300 hover:text-white">
+              <i class="fa-solid fa-bezier-curve"></i> <span>Nefron 2D</span>
+            </button>
+            <button onclick="togglePodocyteZoom()" id="podocyte-zoom-btn" class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-fuchsia-600/30 hover:bg-fuchsia-600/50 text-fuchsia-200 border border-fuchsia-400/50 transition flex items-center gap-1">
+              <i class="fa-solid fa-magnifying-glass-chart"></i> <span>Zoom Podosit</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Submenu Modul 3 -->
+        <div id="submenu-3" class="submenu-bar hidden flex-wrap items-center justify-between w-full gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30 text-[10px] font-mono font-bold">SUBMENU MODUL 03</span>
+            <span class="text-[11px] font-semibold text-slate-200">Gradien Osmolaritas Medula &amp; Countercurrent Multiplier (300 &rarr; 1200 mOsm/L)</span>
+          </div>
+          <div class="flex items-center gap-2 text-[11px] font-mono">
+            <span class="text-slate-400">Osmolaritas Urin Final:</span>
+            <span id="cc-final-osm" class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 font-extrabold">650 mOsm/L</span>
+          </div>
+        </div>
+
+        <!-- Submenu Modul 4 -->
+        <div id="submenu-4" class="submenu-bar hidden flex-wrap items-center justify-between w-full gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[10px] font-mono font-bold">SUBMENU MODUL 04</span>
+            <span class="text-[11px] font-semibold text-slate-200">Kontrol Endokrin Homeostasis Cairan:</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1">
+            <button id="hmode-adh" onclick="selectHormoneMode('adh')" class="hmode-btn px-2.5 py-1 rounded-md text-[11px] font-bold bg-gradient-to-r from-cyan-600 to-sky-600 text-white shadow">1. Jalur ADH</button>
+            <button id="hmode-raas" onclick="selectHormoneMode('raas')" class="hmode-btn px-2.5 py-1 rounded-md text-[11px] font-bold bg-slate-800/90 text-rose-300 hover:bg-slate-700">2. Jalur RAAS</button>
+            <button id="hmode-anp" onclick="selectHormoneMode('anp')" class="hmode-btn px-2.5 py-1 rounded-md text-[11px] font-bold bg-slate-800/90 text-emerald-300 hover:bg-slate-700">3. Jalur ANP</button>
+            <button id="hmode-clinical" onclick="selectHormoneMode('clinical')" class="hmode-btn px-2.5 py-1 rounded-md text-[11px] font-bold bg-slate-800/90 text-purple-300 hover:bg-slate-700">4. Kasus Klinis</button>
+          </div>
+        </div>
+
+        <!-- Submenu Modul 5 -->
+        <div id="submenu-5" class="submenu-bar hidden flex-wrap items-center justify-between w-full gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-400/30 text-[10px] font-mono font-bold">SUBMENU MODUL 05</span>
+            <span class="text-[11px] font-semibold text-slate-200">Komparasi Sistem Ekskresi &amp; Osmoregulasi (Invertebrata &amp; Vertebrata)</span>
+          </div>
+          <div class="text-[10px] font-mono text-fuchsia-200/80">
+            Pilih spesies pada panel Kontrol Simulasi di sebelah kiri
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ======================================================================= -->
+  <!-- WORKSPACE UTAMA 3 KOLOM RAPAT: KIRI (KONTROL) | TENGAH (SIM) | KANAN (KONSEP) -->
+  <!-- ======================================================================= -->
+  <main class="flex-1 min-h-0 max-w-[1600px] w-full mx-auto p-2 grid grid-cols-1 lg:grid-cols-12 gap-2">
+
+    <!-- ===================================================================== -->
+    <!-- BLOK 2 (KIRI): PANEL KONTROL ANIMASI & PARAMETER                      -->
+    <!-- ===================================================================== -->
+    <aside class="lg:col-span-3 cockpit-card cockpit-left rounded-xl p-2.5 flex flex-col gap-2.5 lg:h-full lg:overflow-y-auto">
+      <!-- Header Panel Kontrol Global -->
+      <div class="bg-gradient-to-r from-cyan-500/20 via-blue-500/15 to-purple-500/20 border border-cyan-400/30 rounded-lg p-2 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+            <i class="fa-solid fa-sliders text-amber-400"></i> Kontrol Simulasi
+          </span>
+          <button id="globalPlayBtn" onclick="toggleGlobalPlay()" class="px-2.5 py-1 rounded-md bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white text-[11px] font-bold flex items-center gap-1 shadow transition">
+            <i class="fa-solid fa-pause"></i> <span>Aktif</span>
+          </button>
+        </div>
+
+        <!-- Kecepatan Animasi Universal -->
+        <div class="space-y-1">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="text-slate-300 font-medium">Kecepatan Aliran:</span>
+            <span id="global-speed-val" class="font-mono font-bold text-amber-300 bg-slate-950/80 px-1.5 py-0.5 rounded">0.35x</span>
+          </div>
+          <input type="range" id="global-speed-slider" min="0.1" max="2.0" step="0.05" value="0.35" oninput="setSimSpeed(this.value)" class="w-full" />
+        </div>
+      </div>
+
+      <!-- KONTROL SPESIFIK MODUL 1 -->
+      <div id="left-ctrl-1" class="left-ctrl-group space-y-2.5">
+        <div class="bg-slate-950/75 border border-cyan-500/25 rounded-lg p-2.5 space-y-2">
+          <div class="text-[11px] font-bold text-cyan-300 uppercase tracking-wider flex items-center gap-1.5">
+            <i class="fa-solid fa-eye text-cyan-400"></i> Lapisan Visual Ginjal
+          </div>
+          <div class="grid grid-cols-1 gap-1.5 text-xs">
+            <label class="flex items-center justify-between p-1.5 rounded bg-slate-900/90 border border-slate-800 cursor-pointer hover:border-cyan-500/40">
+              <span class="text-slate-200 text-[11px]">Potongan Transparan</span>
+              <input type="checkbox" id="k-layer-cutaway" checked onchange="updateKidneyLayers()" class="accent-cyan-400 w-4 h-4" />
+            </label>
+            <label class="flex items-center justify-between p-1.5 rounded bg-slate-900/90 border border-slate-800 cursor-pointer hover:border-rose-500/40">
+              <span class="text-slate-200 text-[11px]">Pembuluh Darah</span>
+              <input type="checkbox" id="k-layer-vessels" checked onchange="updateKidneyLayers()" class="accent-rose-400 w-4 h-4" />
+            </label>
+            <label class="flex items-center justify-between p-1.5 rounded bg-slate-900/90 border border-slate-800 cursor-pointer hover:border-amber-500/40">
+              <span class="text-slate-200 text-[11px]">Aliran Partikel Zat</span>
+              <input type="checkbox" id="k-layer-particles" checked onchange="updateKidneyLayers()" class="accent-amber-400 w-4 h-4" />
+            </label>
+            <label class="flex items-center justify-between p-1.5 rounded bg-slate-900/90 border border-slate-800 cursor-pointer hover:border-emerald-500/40">
+              <span class="text-slate-200 text-[11px]">Pin Label Anatomi</span>
+              <input type="checkbox" id="k-layer-labels" checked onchange="updateKidneyLayers()" class="accent-emerald-400 w-4 h-4" />
+            </label>
+          </div>
+        </div>
+
+        <div id="left-kidney-3d-presets" class="bg-slate-950/75 border border-indigo-500/25 rounded-lg p-2.5 space-y-1.5">
+          <div class="text-[11px] font-bold text-indigo-300 uppercase tracking-wider flex items-center gap-1.5">
+            <i class="fa-solid fa-video text-indigo-400"></i> Sudut Kamera 3D
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button onclick="setKidneyCameraPreset('front')" class="px-2 py-1.5 rounded bg-indigo-500/20 hover:bg-indigo-500 text-indigo-200 hover:text-white border border-indigo-400/30 text-[11px] font-semibold transition">Tampak Depan</button>
+            <button onclick="setKidneyCameraPreset('cross')" class="px-2 py-1.5 rounded bg-cyan-500/20 hover:bg-cyan-500 text-cyan-200 hover:text-white border border-cyan-400/30 text-[11px] font-semibold transition">Koronal</button>
+            <button onclick="setKidneyCameraPreset('pelvis')" class="px-2 py-1.5 rounded bg-amber-500/20 hover:bg-amber-500 text-amber-200 hover:text-white border border-amber-400/30 text-[11px] font-semibold transition">Zoom Pelvis</button>
+            <button onclick="setKidneyCameraPreset('tract')" class="px-2 py-1.5 rounded bg-rose-500/20 hover:bg-rose-500 text-rose-200 hover:text-white border border-rose-400/30 text-[11px] font-semibold transition">Saluran Penuh</button>
+          </div>
+        </div>
+
+        <div class="bg-slate-950/75 border border-amber-500/25 rounded-lg p-2.5 space-y-1.5">
+          <div class="text-[11px] font-bold text-amber-300 uppercase tracking-wider">Legenda Warna Aliran</div>
+          <div class="space-y-1 text-[11px]">
+            <div class="flex items-center gap-2 text-rose-300"><span class="w-2.5 h-2.5 rounded-full bg-red-500 shadow shadow-red-500"></span> Arteri Renalis (Darah + Urea)</div>
+            <div class="flex items-center gap-2 text-sky-300"><span class="w-2.5 h-2.5 rounded-full bg-sky-400 shadow shadow-sky-400"></span> Vena Renalis (Darah Bersih)</div>
+            <div class="flex items-center gap-2 text-amber-200"><span class="w-2.5 h-2.5 rounded-full bg-amber-300 shadow shadow-amber-300"></span> Pelvis &rarr; Ureter &rarr; Vesika</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- KONTROL SPESIFIK MODUL 2 -->
+      <div id="left-ctrl-2" class="left-ctrl-group hidden space-y-2.5">
+        <div class="bg-slate-950/75 border border-amber-500/30 rounded-lg p-2.5 space-y-1.5">
+          <div class="text-[11px] font-bold text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+            <i class="fa-solid fa-crosshairs text-amber-400"></i> Fokus Tahap Urin
+          </div>
+          <div class="grid grid-cols-1 gap-1.5">
+            <button onclick="focusNephronStage('all')" class="px-2.5 py-1.5 rounded bg-amber-500/20 hover:bg-amber-500 text-amber-200 hover:text-white border border-amber-400/35 text-[11px] font-bold text-left transition">0. Semua Proses Nefron</button>
+            <button onclick="focusNephronStage('filtration')" class="px-2.5 py-1.5 rounded bg-rose-500/20 hover:bg-rose-500 text-rose-200 hover:text-white border border-rose-400/35 text-[11px] font-bold text-left transition">1. Filtrasi Glomerulus (180 L)</button>
+            <button onclick="focusNephronStage('reabsorption')" class="px-2.5 py-1.5 rounded bg-emerald-500/20 hover:bg-emerald-500 text-emerald-200 hover:text-white border border-emerald-400/35 text-[11px] font-bold text-left transition">2. Reabsorpsi Tubulus (~99%)</button>
+            <button onclick="focusNephronStage('secretion')" class="px-2.5 py-1.5 rounded bg-purple-500/20 hover:bg-purple-500 text-purple-200 hover:text-white border border-purple-400/35 text-[11px] font-bold text-left transition">3. Sekresi Tubulus (K⁺, H⁺)</button>
+          </div>
+        </div>
+
+        <div class="bg-slate-950/75 border border-cyan-500/25 rounded-lg p-2.5 space-y-1.5">
+          <div class="text-[11px] font-bold text-cyan-300 uppercase tracking-wider">Visibilitas Mikroskopik</div>
+          <label class="flex items-center justify-between p-1.5 rounded bg-slate-900/90 border border-slate-800 cursor-pointer">
+            <span class="text-slate-200 text-[11px]">Kapiler Peritubular</span>
+            <input type="checkbox" id="n-layer-capillaries" checked onchange="updateNephronLayers()" class="accent-sky-400 w-4 h-4" />
+          </label>
+          <label class="flex items-center justify-between p-1.5 rounded bg-slate-900/90 border border-slate-800 cursor-pointer">
+            <span class="text-slate-200 text-[11px]">Aliran Molekul Zat</span>
+            <input type="checkbox" id="n-layer-molecules" checked onchange="updateNephronLayers()" class="accent-amber-400 w-4 h-4" />
+          </label>
+          <label class="flex items-center justify-between p-1.5 rounded bg-slate-900/90 border border-slate-800 cursor-pointer">
+            <span class="text-slate-200 text-[11px]">Label Segmen Nefron</span>
+            <input type="checkbox" id="n-layer-labels" checked onchange="updateNephronLayers()" class="accent-emerald-400 w-4 h-4" />
+          </label>
+        </div>
+
+        <div class="bg-slate-950/75 border border-purple-500/25 rounded-lg p-2.5 space-y-1 text-[11px]">
+          <div class="font-bold text-purple-300 uppercase tracking-wider mb-1">Kode Warna Molekul</div>
+          <div class="flex items-center gap-2 text-rose-300"><span class="w-2.5 h-2.5 rounded-full bg-red-500"></span> Eritrosit &amp; Darah</div>
+          <div class="flex items-center gap-2 text-cyan-300"><span class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span> Air (H₂O)</div>
+          <div class="flex items-center gap-2 text-emerald-300"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span> Glukosa &amp; Asam Amino</div>
+          <div class="flex items-center gap-2 text-amber-300"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Ion Na⁺ / Cl⁻</div>
+          <div class="flex items-center gap-2 text-fuchsia-300"><span class="w-2.5 h-2.5 rounded-full bg-fuchsia-400"></span> Sekresi K⁺ / H⁺ / Urea</div>
+        </div>
+      </div>
+
+      <!-- KONTROL SPESIFIK MODUL 3 -->
+      <div id="left-ctrl-3" class="left-ctrl-group hidden space-y-2.5">
+        <div class="bg-gradient-to-br from-sky-500/15 to-amber-500/15 border border-sky-400/35 rounded-lg p-2.5 space-y-2">
+          <div class="text-[11px] font-bold text-sky-300 uppercase tracking-wider flex items-center gap-1.5">
+            <i class="fa-solid fa-glass-water text-cyan-400"></i> Parameter Hidrasi Tubuh
+          </div>
+          <div class="space-y-1">
+            <div class="flex justify-between text-[11px]">
+              <span class="text-slate-300">Status Hidrasi:</span>
+              <span id="hydration-label" class="font-mono font-bold text-emerald-300">Normal (50%)</span>
+            </div>
+            <input type="range" id="hydration-slider" min="0" max="100" step="1" value="50" oninput="updateHydrationSlider(this.value)" class="w-full" />
+            <div class="flex justify-between text-[10px] font-mono text-slate-400">
+              <span class="text-amber-400">0% Dehidrasi</span>
+              <span class="text-cyan-400">100% Hiperhidrasi</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-1 pt-1">
+            <button onclick="document.getElementById('hydration-slider').value=10; updateHydrationSlider(10);" class="py-1 rounded bg-amber-500/25 hover:bg-amber-500 text-amber-200 hover:text-white text-[10px] font-bold transition">Dehidrasi</button>
+            <button onclick="document.getElementById('hydration-slider').value=50; updateHydrationSlider(50);" class="py-1 rounded bg-emerald-500/25 hover:bg-emerald-500 text-emerald-200 hover:text-white text-[10px] font-bold transition">Normal</button>
+            <button onclick="document.getElementById('hydration-slider').value=95; updateHydrationSlider(95);" class="py-1 rounded bg-cyan-500/25 hover:bg-cyan-500 text-cyan-200 hover:text-white text-[10px] font-bold transition">Banyak Minum</button>
+          </div>
+        </div>
+
+        <div class="bg-slate-950/75 border border-rose-500/25 rounded-lg p-2.5 space-y-2">
+          <div class="text-[11px] font-bold text-rose-300 uppercase tracking-wider">Lapisan Pembuluh Medula</div>
+          <label class="flex items-center justify-between p-1.5 rounded bg-slate-900/90 border border-slate-800 cursor-pointer">
+            <span class="text-slate-200 text-[11px]">Vasa Rekta (Exchanger)</span>
+            <input type="checkbox" id="cc-vasa-toggle" checked class="accent-rose-500 w-4 h-4" />
+          </label>
+          <div class="space-y-1 text-[11px] pt-1 border-t border-slate-800">
+            <div class="flex items-center gap-2 text-sky-300"><span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span> Osmosis H₂O Keluar</div>
+            <div class="flex items-center gap-2 text-emerald-300"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span> Pompa/Difusi NaCl</div>
+            <div class="flex items-center gap-2 text-purple-300"><span class="w-2.5 h-2.5 rounded-full bg-purple-400"></span> Difusi Urea Medula Dalam</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- KONTROL SPESIFIK MODUL 4 -->
+      <div id="left-ctrl-4" class="left-ctrl-group hidden space-y-2.5">
+        <div class="bg-slate-950/75 border border-emerald-500/30 rounded-lg p-2.5 space-y-2">
+          <div class="text-[11px] font-bold text-emerald-300 uppercase tracking-wider flex items-center gap-1.5">
+            <i class="fa-solid fa-forward-step text-emerald-400"></i> Kontrol Alur Hormon
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="h-auto-btn" onclick="toggleHormoneAutoStep()" class="px-2 py-1.5 rounded-md text-[11px] font-bold bg-emerald-600 text-white flex items-center justify-center gap-1 transition">
+              <i class="fa-solid fa-play"></i> <span>Otomatis</span>
+            </button>
+            <button onclick="advanceHormoneStep()" class="px-2 py-1.5 rounded-md text-[11px] font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition">
+              Langkah +1 &rarr;
+            </button>
+          </div>
+
+          <div id="h-clinical-sub" class="hidden space-y-1 pt-2 border-t border-slate-800">
+            <span class="text-[10px] font-mono text-purple-300 block">PILIH KONDISI KLINIS:</span>
+            <button id="clin-btn-normal" onclick="setClinicalCase('normal')" class="w-full text-left px-2.5 py-1.5 rounded text-[11px] font-bold bg-slate-800 text-slate-300">Normal (Homeostasis)</button>
+            <button id="clin-btn-di" onclick="setClinicalCase('di')" class="w-full text-left px-2.5 py-1.5 rounded text-[11px] font-bold bg-purple-600 text-white">Diabetes Insipidus (ADH ↓)</button>
+            <button id="clin-btn-dm" onclick="setClinicalCase('dm')" class="w-full text-left px-2.5 py-1.5 rounded text-[11px] font-bold bg-slate-800 text-slate-300">Diabetes Melitus (Glukosuria)</button>
+          </div>
+        </div>
+
+        <div class="bg-slate-950/75 border border-cyan-500/25 rounded-lg p-2.5 space-y-1.5">
+          <div class="text-[11px] font-bold text-cyan-300 uppercase tracking-wider">Monitor Fisiologis Real-Time</div>
+          <div class="grid grid-cols-1 gap-1.5 text-[11px]">
+            <div class="p-1.5 rounded bg-slate-900 border border-slate-800 flex justify-between">
+              <span class="text-slate-400">Volume Darah:</span>
+              <span id="ind-blood-vol" class="font-mono font-bold text-cyan-300">Menurun &rarr; Pulih</span>
+            </div>
+            <div class="p-1.5 rounded bg-slate-900 border border-slate-800 flex justify-between">
+              <span class="text-slate-400">Tekanan Darah:</span>
+              <span id="ind-blood-bp" class="font-mono font-bold text-rose-300">112/74 &rarr; 120/80</span>
+            </div>
+            <div class="p-1.5 rounded bg-slate-900 border border-slate-800 flex justify-between">
+              <span class="text-slate-400">Osmolaritas:</span>
+              <span id="ind-blood-osm" class="font-mono font-bold text-amber-300">312 &rarr; 300</span>
+            </div>
+            <div class="p-1.5 rounded bg-slate-900 border border-slate-800 flex justify-between">
+              <span class="text-slate-400">Output Urin:</span>
+              <span id="ind-urine-out" class="font-mono font-bold text-emerald-300">0,5 L (Pekat)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- KONTROL SPESIFIK MODUL 5 -->
+      <div id="left-ctrl-5" class="left-ctrl-group hidden space-y-2.5">
+        <div class="bg-slate-950/75 border border-fuchsia-500/30 rounded-lg p-2.5 space-y-1.5">
+          <div class="text-[11px] font-bold text-fuchsia-300 uppercase tracking-wider">Kelompok Invertebrata</div>
+          <div class="grid grid-cols-1 gap-1">
+            <button id="left-org-planaria" onclick="selectCompOrganism('planaria')" class="left-org-btn text-left px-2.5 py-1.5 rounded bg-fuchsia-600 text-white border border-fuchsia-400/50 text-[11px] font-semibold transition">1. Planaria (Protonefridia)</button>
+            <button id="left-org-earthworm" onclick="selectCompOrganism('earthworm')" class="left-org-btn text-left px-2.5 py-1.5 rounded bg-slate-900 hover:bg-fuchsia-600 text-slate-200 hover:text-white border border-slate-800 text-[11px] font-semibold transition">2. Cacing Tanah (Metanefridia)</button>
+            <button id="left-org-insect" onclick="selectCompOrganism('insect')" class="left-org-btn text-left px-2.5 py-1.5 rounded bg-slate-900 hover:bg-fuchsia-600 text-slate-200 hover:text-white border border-slate-800 text-[11px] font-semibold transition">3. Belalang (Tubulus Malpighi)</button>
+          </div>
+        </div>
+
+        <div class="bg-slate-950/75 border border-cyan-500/30 rounded-lg p-2.5 space-y-1.5">
+          <div class="text-[11px] font-bold text-cyan-300 uppercase tracking-wider">Kelompok Vertebrata</div>
+          <div class="grid grid-cols-1 gap-1">
+            <button id="left-org-freshfish" onclick="selectCompOrganism('freshfish')" class="left-org-btn text-left px-2.5 py-1.5 rounded bg-slate-900 hover:bg-cyan-600 text-slate-200 hover:text-white border border-slate-800 text-[11px] font-semibold transition">4. Ikan Air Tawar (Hipertonik)</button>
+            <button id="left-org-marinefish" onclick="selectCompOrganism('marinefish')" class="left-org-btn text-left px-2.5 py-1.5 rounded bg-slate-900 hover:bg-cyan-600 text-slate-200 hover:text-white border border-slate-800 text-[11px] font-semibold transition">5. Ikan Laut Sejati (Hipotonik)</button>
+            <button id="left-org-shark" onclick="selectCompOrganism('shark')" class="left-org-btn text-left px-2.5 py-1.5 rounded bg-slate-900 hover:bg-cyan-600 text-slate-200 hover:text-white border border-slate-800 text-[11px] font-semibold transition">6. Hiu (Retensi Urea &amp; TMAO)</button>
+            <button id="left-org-mammal" onclick="selectCompOrganism('mammal')" class="left-org-btn text-left px-2.5 py-1.5 rounded bg-slate-900 hover:bg-cyan-600 text-slate-200 hover:text-white border border-slate-800 text-[11px] font-semibold transition">7. Mamalia Darat (Ginjal Hipertonik)</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ===================================================================== -->
+    <!-- BLOK 3 (TENGAH): VIEWPORT ANIMASI SIMULASI 2D / 3D UTAMA              -->
+    <!-- ===================================================================== -->
+    <section class="lg:col-span-6 cockpit-center rounded-xl min-h-[430px] sm:min-h-[490px] lg:h-full relative flex flex-col">
+
+      <!-- VIEWPORT MODUL 1: GINJAL 3D PBR & 2D MEDIS -->
+      <div id="center-panel-1" class="center-panel w-full h-full relative">
+        <div id="kidney-3d-container" class="w-full h-full"></div>
+        <div id="kidney-3d-hotspots" class="absolute inset-0 pointer-events-none"></div>
+        <canvas id="kidney-2d-canvas" class="hidden w-full h-full"></canvas>
+
+        <div class="absolute top-2.5 left-2.5 z-20 pointer-events-none">
+          <span id="kidney-mode-badge" class="px-2.5 py-1 rounded-full text-[10px] font-mono bg-slate-950/90 text-cyan-300 border border-cyan-400/40 backdrop-blur-md shadow">
+            <i class="fa-solid fa-rotate mr-1 text-amber-400"></i> Seret untuk rotasi 3D • Scroll untuk zoom
+          </span>
+        </div>
+
+        <div id="kidney-2d-controls" class="hidden absolute top-2.5 right-2.5 z-20 flex items-center gap-1">
+          <button onclick="zoom2DView('kidney', 1.2)" class="px-2 py-1 rounded-md text-xs font-bold bg-slate-950/90 hover:bg-cyan-600 text-white border border-cyan-400/40 transition" title="Perbesar 2D"><i class="fa-solid fa-plus"></i></button>
+          <button onclick="zoom2DView('kidney', 0.82)" class="px-2 py-1 rounded-md text-xs font-bold bg-slate-950/90 hover:bg-cyan-600 text-white border border-cyan-400/40 transition" title="Perkecil 2D"><i class="fa-solid fa-minus"></i></button>
+          <button onclick="reset2DView('kidney')" class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-gradient-to-r from-cyan-600 to-blue-600 text-white shadow transition flex items-center gap-1">
+            <i class="fa-solid fa-arrows-to-dot"></i> <span>Reset 2D</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- VIEWPORT MODUL 2: NEFRON 3D, 2D & PODOSIT -->
+      <div id="center-panel-2" class="center-panel hidden w-full h-full relative">
+        <div id="nephron-3d-container" class="w-full h-full"></div>
+        <div id="nephron-3d-hotspots" class="absolute inset-0 pointer-events-none"></div>
+        <canvas id="nephron-2d-canvas" class="hidden w-full h-full"></canvas>
+
+        <div class="absolute top-2.5 left-2.5 right-2.5 z-20 flex items-center justify-between gap-2 pointer-events-none">
+          <span id="nephron-view-title" class="px-2.5 py-1 rounded-full text-[10px] font-mono bg-slate-950/90 text-amber-300 border border-amber-400/40 backdrop-blur-md truncate">
+            Nefron Jukstamedular Lengkap (Korteks &amp; Medula)
+          </span>
+          <div id="nephron-2d-controls" class="hidden pointer-events-auto shrink-0 flex items-center gap-1">
+            <button onclick="zoom2DView('nephron', 1.2)" class="px-2 py-1 rounded-md text-xs font-bold bg-slate-950/90 hover:bg-amber-600 text-white border border-amber-400/40 transition" title="Perbesar 2D"><i class="fa-solid fa-plus"></i></button>
+            <button onclick="zoom2DView('nephron', 0.82)" class="px-2 py-1 rounded-md text-xs font-bold bg-slate-950/90 hover:bg-amber-600 text-white border border-amber-400/40 transition" title="Perkecil 2D"><i class="fa-solid fa-minus"></i></button>
+            <button onclick="reset2DView('nephron')" class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow transition flex items-center gap-1">
+              <i class="fa-solid fa-arrows-to-dot"></i> <span>Reset 2D</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEWPORT MODUL 3: COUNTERCURRENT MULTIPLIER -->
+      <div id="center-panel-3" class="center-panel hidden w-full h-full relative">
+        <canvas id="countercurrent-canvas" class="w-full h-full"></canvas>
+      </div>
+
+      <!-- VIEWPORT MODUL 4: REGULASI HORMON -->
+      <div id="center-panel-4" class="center-panel hidden w-full h-full relative">
+        <canvas id="hormone-canvas" class="w-full h-full"></canvas>
+      </div>
+
+      <!-- VIEWPORT MODUL 5: KOMPARASI HEWAN -->
+      <div id="center-panel-5" class="center-panel hidden w-full h-full relative">
+        <canvas id="comparative-canvas" class="w-full h-full"></canvas>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- BLOK 4 (KANAN): PENJELASAN KONSEP & INSPEKTOR MODE SCROLL             -->
+    <!-- ===================================================================== -->
+    <aside class="lg:col-span-3 cockpit-card cockpit-right rounded-xl p-2.5 flex flex-col gap-2.5 lg:h-full lg:overflow-y-auto">
+
+      <!-- PENJELASAN & INSPEKTOR MODUL 1 -->
+      <div id="right-info-1" class="right-info-group space-y-2.5">
+        <div class="bg-gradient-to-br from-rose-500/15 via-slate-900/90 to-cyan-500/15 border-l-4 border-l-cyan-400 border border-slate-800 rounded-lg p-2.5">
+          <div class="flex items-center justify-between gap-1 mb-1">
+            <span class="text-[10px] font-mono uppercase tracking-wider text-cyan-300 font-bold">Inspektor Anatomi</span>
+            <span id="k-inspect-tag" class="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-400/30 truncate">Ginjal Manusia</span>
+          </div>
+          <h3 id="k-inspect-title" class="text-sm font-extrabold text-white">Struktur Internal Ginjal</h3>
+          <p id="k-inspect-desc" class="text-[11px] text-slate-200 leading-relaxed mt-1">
+            Klik pin hotspot pada model 3D/2D atau pilih daftar struktur organ urinaria di bawah untuk mempelajari fungsi detailnya.
+          </p>
+          <div id="k-inspect-metrics" class="mt-2 pt-2 border-t border-slate-800 grid grid-cols-2 gap-1.5 text-xs">
+            <div class="bg-slate-950/80 px-2 py-1.5 rounded border border-rose-500/30">
+              <span class="text-slate-400 block text-[10px]">Aliran Darah</span>
+              <span class="font-mono font-bold text-rose-400 text-[11px]">~1.200 mL/mnt</span>
+            </div>
+            <div class="bg-slate-950/80 px-2 py-1.5 rounded border border-amber-500/30">
+              <span class="text-slate-400 block text-[10px]">Jumlah Nefron</span>
+              <span class="font-mono font-bold text-amber-300 text-[11px]">&gt; 1 Juta / ginjal</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-slate-950/80 border border-indigo-500/25 rounded-lg p-2.5">
+          <h4 class="text-[11px] font-bold uppercase tracking-wider text-indigo-300 mb-1.5 flex items-center gap-1.5">
+            <i class="fa-solid fa-list-check text-cyan-400"></i> Pilih Struktur Organ Urinaria
+          </h4>
+          <div id="kidney-structure-list" class="grid grid-cols-1 gap-1"></div>
+        </div>
+
+        <div class="bg-slate-950/80 border border-amber-500/30 rounded-lg p-2.5">
+          <h4 class="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5 mb-1.5">
+            <i class="fa-solid fa-route text-amber-400"></i> Urutan Jalur Ekskresi Urin
+          </h4>
+          <div class="text-[11px] text-slate-200 space-y-1 font-mono leading-snug">
+            <div><span class="text-cyan-400 font-bold">1.</span> Duktus Kolektivus &rarr; Papila Renalis</div>
+            <div><span class="text-emerald-400 font-bold">2.</span> Kaliks Minor/Mayor &rarr; Pelvis Renalis</div>
+            <div><span class="text-amber-400 font-bold">3.</span> Ureter (Gerak Peristaltik)</div>
+            <div><span class="text-rose-400 font-bold">4.</span> Kandung Kemih (Kapasitas ~800 mL)</div>
+            <div><span class="text-fuchsia-400 font-bold">5.</span> Uretra &rarr; Orifisium Eksternal</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PENJELASAN & KONSEP MODUL 2 -->
+      <div id="right-info-2" class="right-info-group hidden space-y-2.5">
+        <div class="bg-gradient-to-br from-amber-500/15 via-slate-900/90 to-rose-500/15 border-l-4 border-l-amber-400 border border-slate-800 rounded-lg p-2.5">
+          <span id="n-inspect-badge" class="text-[10px] font-mono uppercase tracking-wider text-amber-300 font-bold">Fisiologi Nefron</span>
+          <h3 id="n-inspect-title" class="text-sm font-extrabold text-white mt-0.5">Tiga Tahap Pembentukan Urin</h3>
+          <p id="n-inspect-desc" class="text-[11px] text-slate-200 leading-relaxed mt-1">
+            Arteriol aferen berdiameter lebih besar daripada arteriol eferen sehingga menciptakan tekanan hidrostatik tinggi di glomerulus untuk filtrasi zat terlarut kecil.
+          </p>
+        </div>
+
+        <div class="space-y-2 text-[11px]">
+          <div class="p-2.5 rounded-lg bg-rose-950/40 border border-rose-500/35">
+            <span class="font-bold text-rose-300 block mb-0.5">1. Filtrasi Glomerulus (180 L/hari)</span>
+            <p class="text-slate-200 leading-relaxed">Air, glukosa, asam amino, Na⁺/Cl⁻/HCO₃⁻, dan urea lolos lewat pori endotel, membran basal &amp; celah podosit. Eritrosit &amp; protein besar tertahan.</p>
+          </div>
+          <div class="p-2.5 rounded-lg bg-emerald-950/40 border border-emerald-500/35">
+            <span class="font-bold text-emerald-300 block mb-0.5">2. Reabsorpsi Selektif (~99%)</span>
+            <p class="text-slate-200 leading-relaxed">Sel epitel TKP bermikrovili menyerap kembali 100% glukosa &amp; asam amino serta ~65% air dan NaCl menuju kapiler peritubular.</p>
+          </div>
+          <div class="p-2.5 rounded-lg bg-purple-950/40 border border-purple-500/35">
+            <span class="font-bold text-purple-300 block mb-0.5">3. Sekresi Tubular</span>
+            <p class="text-slate-200 leading-relaxed">Pembuangan aktif K⁺, H⁺ (regulasi pH darah), NH₄⁺, dan kreatinin dari darah ke lumen tubulus distal &amp; kolektivus.</p>
+          </div>
+        </div>
+
+        <div class="bg-slate-950/80 border border-cyan-500/25 rounded-lg p-2.5 space-y-2">
+          <h4 class="text-[11px] font-bold uppercase tracking-wider text-cyan-300">Komposisi Urin Normal</h4>
+          <div class="space-y-1.5 text-[11px]">
+            <div>
+              <div class="flex justify-between mb-0.5"><span>Air (H₂O)</span><span class="font-mono text-cyan-300 font-bold">96,0%</span></div>
+              <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden"><div class="bg-gradient-to-r from-cyan-400 to-blue-500 h-full" style="width: 96%"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-0.5"><span>Limbah Nitrogen (Urea)</span><span class="font-mono text-fuchsia-300 font-bold">2,5%</span></div>
+              <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden"><div class="bg-gradient-to-r from-purple-400 to-fuchsia-500 h-full" style="width: 25%"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-0.5"><span>Garam Mineral (Na⁺, Cl⁻, K⁺)</span><span class="font-mono text-amber-300 font-bold">1,5%</span></div>
+              <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden"><div class="bg-gradient-to-r from-amber-400 to-orange-500 h-full" style="width: 15%"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PENJELASAN & KONSEP MODUL 3 -->
+      <div id="right-info-3" class="right-info-group hidden space-y-2.5">
+        <div class="bg-gradient-to-br from-sky-500/15 via-slate-900/90 to-purple-500/15 border-l-4 border-l-sky-400 border border-slate-800 rounded-lg p-2.5 space-y-1">
+          <span class="text-[10px] font-mono uppercase tracking-wider text-sky-300 font-bold">Konsep Countercurrent</span>
+          <h3 class="text-sm font-extrabold text-white">Pelipatgandaan Gradien Osmotik</h3>
+          <p class="text-[11px] text-slate-200 leading-relaxed">
+            Aliran cairan berlawanan arah secara berdampingan pada <strong>lengkung Henle desendens (turun)</strong> dan <strong>asendens (naik)</strong> melipatgandakan gradien osmotik medula dari <strong>300</strong> hingga <strong>1200 mOsm/L</strong>.
+          </p>
+        </div>
+
+        <div class="space-y-2 text-[11px]">
+          <div class="p-2.5 rounded-lg bg-sky-950/45 border border-sky-500/35">
+            <div class="font-bold text-sky-300 mb-0.5">1. Lengkung Desendens (Turun)</div>
+            <p class="text-slate-200 leading-relaxed">Sangat permeabel terhadap <strong>air (H₂O)</strong> namun impermeabel garam. Air berosmosis keluar sehingga filtrat memekat hingga 1200 mOsm/L di dasar lengkung.</p>
+          </div>
+          <div class="p-2.5 rounded-lg bg-amber-950/45 border border-amber-500/35">
+            <div class="font-bold text-amber-300 mb-0.5">2. Lengkung Asendens (Naik)</div>
+            <p class="text-slate-200 leading-relaxed">Impermeabel air! Bagian tipis mendifusikan NaCl dan bagian tebal memompa aktif <strong>NaCl</strong> keluar sehingga filtrat mengencer (100 mOsm/L).</p>
+          </div>
+          <div class="p-2.5 rounded-lg bg-purple-950/45 border border-purple-500/35">
+            <div class="font-bold text-purple-300 mb-0.5">3. Duktus Kolektivus &amp; Urea</div>
+            <p class="text-slate-200 leading-relaxed">Saat ADH aktif, air berosmosis keluar; sebagian <strong>urea</strong> berdifusi di medula dalam memperkuat hipertonisitas 1200 mOsm/L.</p>
+          </div>
+          <div class="p-2.5 rounded-lg bg-rose-950/45 border border-rose-500/35">
+            <div class="font-bold text-rose-300 mb-0.5">4. Vasa Rekta (Countercurrent Exchanger)</div>
+            <p class="text-slate-200 leading-relaxed">Aliran darah berlawanan arah mencegah zat terlarut medula hanyut terbawa sirkulasi umum sehingga tubuh dapat menghemat air.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- PENJELASAN & KONSEP MODUL 4 -->
+      <div id="right-info-4" class="right-info-group hidden space-y-2.5">
+        <div class="bg-gradient-to-br from-emerald-500/15 via-slate-900/90 to-cyan-500/15 border-l-4 border-l-emerald-400 border border-slate-800 rounded-lg p-2.5">
+          <div class="flex items-center justify-between gap-1 mb-1">
+            <span class="text-[10px] font-mono uppercase tracking-wider text-emerald-300 font-bold">Tahapan Mekanisme</span>
+            <span id="h-step-counter" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-400/30">Langkah 1/4</span>
+          </div>
+          <h3 id="h-steps-title" class="text-sm font-extrabold text-white">Jalur ADH</h3>
+        </div>
+
+        <div id="h-steps-list" class="space-y-2"></div>
+      </div>
+
+      <!-- PENJELASAN & KONSEP MODUL 5 -->
+      <div id="right-info-5" class="right-info-group hidden space-y-2.5">
+        <div class="bg-gradient-to-br from-fuchsia-500/15 via-slate-900/90 to-cyan-500/15 border-l-4 border-l-fuchsia-400 border border-slate-800 rounded-lg p-2.5">
+          <span id="comp-subcat-tag" class="text-[10px] font-mono uppercase tracking-wider text-fuchsia-300 font-bold">Invertebrata</span>
+          <h3 id="comp-org-title" class="text-sm font-extrabold text-white mt-0.5">Protonefridia &amp; Sel Api</h3>
+          <p id="comp-org-desc" class="text-[11px] text-slate-200 leading-relaxed mt-1"></p>
+        </div>
+
+        <div class="bg-slate-950/80 border border-purple-500/30 rounded-lg p-2.5 space-y-1.5">
+          <h4 class="text-[11px] font-bold uppercase tracking-wider text-amber-300">Adaptasi Fisiologis Utama</h4>
+          <div id="comp-org-highlights" class="space-y-1.5 text-[11px] text-slate-200 leading-relaxed"></div>
+        </div>
+      </div>
+
+    </aside>
+  </main>
+
+  <!-- CATATAN KAKI MINIMALIS & RAPAT -->
+  <footer class="shrink-0 border-t border-indigo-500/25 bg-slate-950/90 px-3 py-1">
+    <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <div class="font-bold text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-fuchsia-400">
+        Osmoregulasi dan Ekskresi - Zulaikah &amp; Eko
+      </div>
+      <div class="text-slate-400 font-mono text-[10px]">
+        BioSimRenal 2D/3D • Kokpit Simulasi Fisiologi
+      </div>
+    </div>
+  </footer>
+
+  <!-- ======================================================================= -->
+  <!-- JAVASCRIPT ENGINE: THREE.JS 3D PBR & RETINA 2D ANATOMICAL CANVAS ENGINE -->
+  <!-- ======================================================================= -->
+  <script>
+    // =========================================================================
+    // 1. HELPER GAMBAR LABEL PRESISI (ANTI-TUMPUK & DENGAN GARIS POINTER)
+    // =========================================================================
+    function drawCalloutLabel(ctx, targetX, targetY, labelX, labelY, text, subtext, accentColor, vw, vh) {
+      ctx.save();
+      ctx.font = '700 11px Inter, sans-serif';
+      const mainW = ctx.measureText(text).width;
+      ctx.font = '500 9.5px JetBrains Mono, monospace';
+      const subW = subtext ? ctx.measureText(subtext).width : 0;
+      const boxW = Math.max(mainW, subW) + 18;
+      const boxH = subtext ? 32 : 22;
+
+      const clampedX = Math.max(boxW / 2 + 8, Math.min(vw - boxW / 2 - 8, labelX));
+      const clampedY = Math.max(boxH / 2 + 8, Math.min(vh - boxH / 2 - 8, labelY));
+
+      const elbowX = clampedX + (targetX > clampedX ? boxW / 2 - 6 : -boxW / 2 + 6);
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(targetX, targetY);
+      ctx.lineTo(elbowX, clampedY);
+      ctx.lineTo(clampedX, clampedY);
+      ctx.stroke();
+
+      ctx.fillStyle = accentColor;
+      ctx.beginPath();
+      ctx.arc(targetX, targetY, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#060a13';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(6, 10, 19, 0.92)';
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.roundRect(clampedX - boxW / 2, clampedY - boxH / 2, boxW, boxH, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '700 11px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, clampedX, subtext ? clampedY - 5.5 : clampedY);
+
+      if (subtext) {
+        ctx.fillStyle = accentColor;
+        ctx.font = '500 9.5px JetBrains Mono, monospace';
+        ctx.fillText(subtext, clampedX, clampedY + 7);
+      }
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // 2. STATE GLOBAL & NAVIGASI 4-ZONA (ATAS, KIRI, TENGAH, KANAN)
+    // =========================================================================
+    let currentTab = 1;
+    let isGlobalPlaying = true;
+    let simSpeed = 0.35;
+    let kidneyRenderMode = '3d';
+    let nephronRenderMode = '3d';
+    let podocyteZoomMode = false;
+
+    const view2DState = {
+      kidney: { zoom: 1, panX: 0, panY: 0, dragging: false, lastX: 0, lastY: 0, pinchDist: 0 },
+      nephron: { zoom: 1, panX: 0, panY: 0, dragging: false, lastX: 0, lastY: 0, pinchDist: 0 }
+    };
+
+    function reset2DView(key) {
+      if (!view2DState[key]) return;
+      view2DState[key].zoom = 1;
+      view2DState[key].panX = 0;
+      view2DState[key].panY = 0;
+      view2DState[key].dragging = false;
+      requestAnimationFrame(() => handleResizeAll());
+    }
+
+    function zoom2DView(key, factor) {
+      const st = view2DState[key];
+      if (!st) return;
+      st.zoom = Math.max(0.6, Math.min(2.5, st.zoom * factor));
+    }
+
+    function setup2DCanvasInteraction(canvasId, key) {
+      const canvas = document.getElementById(canvasId);
+      const st = view2DState[key];
+      if (!canvas || !st) return;
+
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.12 : 0.89;
+        st.zoom = Math.max(0.6, Math.min(2.5, st.zoom * factor));
+      }, { passive: false });
+
+      canvas.addEventListener('mousedown', (e) => {
+        st.dragging = true;
+        st.lastX = e.clientX;
+        st.lastY = e.clientY;
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!st.dragging) return;
+        st.panX += e.clientX - st.lastX;
+        st.panY += e.clientY - st.lastY;
+        st.lastX = e.clientX;
+        st.lastY = e.clientY;
+      });
+      window.addEventListener('mouseup', () => { st.dragging = false; });
+
+      canvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+          st.dragging = true;
+          st.lastX = e.touches[0].clientX;
+          st.lastY = e.touches[0].clientY;
+        } else if (e.touches.length === 2) {
+          st.dragging = false;
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          st.pinchDist = Math.hypot(dx, dy);
+        }
+      }, { passive: true });
+
+      canvas.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 1 && st.dragging) {
+          st.panX += e.touches[0].clientX - st.lastX;
+          st.panY += e.touches[0].clientY - st.lastY;
+          st.lastX = e.touches[0].clientX;
+          st.lastY = e.touches[0].clientY;
+        } else if (e.touches.length === 2 && st.pinchDist > 0) {
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          const dist = Math.hypot(dx, dy);
+          st.zoom = Math.max(0.6, Math.min(2.5, st.zoom * (dist / st.pinchDist)));
+          st.pinchDist = dist;
+        }
+      }, { passive: true });
+
+      canvas.addEventListener('touchend', () => { st.dragging = false; st.pinchDist = 0; });
+    }
+
+    function setSimSpeed(val) {
+      simSpeed = parseFloat(val);
+      const gSlider = document.getElementById('global-speed-slider');
+      const gVal = document.getElementById('global-speed-val');
+      if (gSlider) gSlider.value = simSpeed;
+      if (gVal) gVal.textContent = `${simSpeed.toFixed(2)}x`;
+    }
+
+    function toggleGlobalPlay() {
+      isGlobalPlaying = !isGlobalPlaying;
+      const btn = document.getElementById('globalPlayBtn');
+      if (btn) {
+        if (isGlobalPlaying) {
+          btn.innerHTML = '<i class="fa-solid fa-pause"></i> <span>Aktif</span>';
+          btn.className = 'px-2.5 py-1 rounded-md bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white text-[11px] font-bold flex items-center gap-1 shadow transition';
+        } else {
+          btn.innerHTML = '<i class="fa-solid fa-play"></i> <span>Dijeda</span>';
+          btn.className = 'px-2.5 py-1 rounded-md bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-[11px] font-bold flex items-center gap-1 shadow transition';
+        }
+      }
+    }
+
+    function switchTab(tabIdx) {
+      currentTab = tabIdx;
+
+      // 1. Update gaya 5 tab berwarna di blok atas
+      const tabActiveStyles = {
+        1: 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-md shadow-cyan-500/30',
+        2: 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-amber-500/30',
+        3: 'bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-md shadow-sky-500/30',
+        4: 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-500/30',
+        5: 'bg-gradient-to-r from-fuchsia-500 to-purple-600 text-white shadow-md shadow-fuchsia-500/30'
+      };
+      const tabInactiveStyles = {
+        1: 'bg-slate-900/90 text-cyan-300/80 border border-cyan-500/25 hover:border-cyan-400',
+        2: 'bg-slate-900/90 text-amber-300/80 border border-amber-500/25 hover:border-amber-400',
+        3: 'bg-slate-900/90 text-sky-300/80 border border-sky-500/25 hover:border-sky-400',
+        4: 'bg-slate-900/90 text-emerald-300/80 border border-emerald-500/25 hover:border-emerald-400',
+        5: 'bg-slate-900/90 text-fuchsia-300/80 border border-fuchsia-500/25 hover:border-fuchsia-400'
+      };
+
+      for (let i = 1; i <= 5; i++) {
+        const btn = document.getElementById(`tab-btn-${i}`);
+        if (btn) {
+          btn.className = `tab-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition flex items-center gap-1.5 ${i === tabIdx ? tabActiveStyles[i] : tabInactiveStyles[i]}`;
+        }
+
+        // 2. Toggle Submenu Blok Atas
+        const sub = document.getElementById(`submenu-${i}`);
+        if (sub) {
+          sub.classList.toggle('hidden', i !== tabIdx);
+          sub.classList.toggle('flex', i === tabIdx);
+        }
+
+        // 3. Toggle Panel Kontrol Blok Kiri
+        const leftGrp = document.getElementById(`left-ctrl-${i}`);
+        if (leftGrp) leftGrp.classList.toggle('hidden', i !== tabIdx);
+
+        // 4. Toggle Viewport Simulasi Blok Tengah
+        const centerGrp = document.getElementById(`center-panel-${i}`);
+        if (centerGrp) centerGrp.classList.toggle('hidden', i !== tabIdx);
+
+        // 5. Toggle Panel Penjelasan Blok Kanan
+        const rightGrp = document.getElementById(`right-info-${i}`);
+        if (rightGrp) rightGrp.classList.toggle('hidden', i !== tabIdx);
+      }
+
+      requestAnimationFrame(() => handleResizeAll());
+    }
+
+    // =========================================================================
+    // 3. MODUL 1: GINJAL & SISTEM URINARIA (3D PBR + 2D MEDIS HIPERREALISTIS)
+    // =========================================================================
+    const KIDNEY_STRUCTURES = [
+      {
+        id: 'cortex',
+        name: 'Korteks Renalis',
+        tag: 'Lapisan Luar Granular',
+        desc: 'Bagian terluar ginjal tempat lokasi seluruh glomerulus, kapsula Bowman, tubulus kontortus proksimal, dan tubulus kontortus distal.',
+        m1Label: 'Populasi Nefron', m1Val: '85% Kortikal',
+        m2Label: 'Osmolaritas', m2Val: '300 mOsm/L',
+        pos3D: [0.85, 1.35, 0.35],
+        pos2D: [-135, -75]
+      },
+      {
+        id: 'medulla',
+        name: 'Medula & Piramida',
+        tag: '8–10 Piramida Renalis',
+        desc: 'Bagian dalam ginjal berisi 8–10 piramida renalis berlurik. Ujung kerucutnya disebut papila renalis yang bermuara ke kaliks.',
+        m1Label: 'Gradien Maksimal', m1Val: '1200 mOsm/L',
+        m2Label: 'Struktur Utama', m2Val: 'Lengkung Henle',
+        pos3D: [0.35, 0.55, 0.35],
+        pos2D: [-92, 22]
+      },
+      {
+        id: 'pelvis',
+        name: 'Pelvis Renalis',
+        tag: 'Ruang Penampung Corong',
+        desc: 'Ruang berbentuk corong yang menampung urin dari papila renalis melalui kaliks minor & mayor menuju ureter.',
+        m1Label: 'Isi Cairan', m1Val: 'Urin Final (96% H₂O)',
+        m2Label: 'Saluran Lanjut', m2Val: 'Ureter',
+        pos3D: [-0.32, -0.02, 0.32],
+        pos2D: [38, -8]
+      },
+      {
+        id: 'artery',
+        name: 'Arteri Renalis',
+        tag: 'Suplai Darah Bertekanan',
+        desc: 'Cabang aorta abdominalis yang mengalirkan ~1.200 mL darah/menit (25% curah jantung) ke ginjal untuk filtrasi.',
+        m1Label: 'Debit Darah', m1Val: '1.200 mL/mnt',
+        m2Label: 'Tekanan', m2Val: 'Tinggi (Filtrasi)',
+        pos3D: [-1.15, 0.28, 0.2],
+        pos2D: [155, -28]
+      },
+      {
+        id: 'vein',
+        name: 'Vena Renalis',
+        tag: 'Aliran Darah Bersih',
+        desc: 'Mengembalikan darah yang telah disaring dari limbah nitrogen dan diseimbangkan elektrolitnya menuju vena kava inferior.',
+        m1Label: 'Kadar Urea', m1Val: 'Sangat Rendah',
+        m2Label: 'Tujuan', m2Val: 'Vena Kava Inferior',
+        pos3D: [-1.15, -0.22, 0.25],
+        pos2D: [155, 16]
+      },
+      {
+        id: 'ureter',
+        name: 'Ureter, Vesika & Uretra',
+        tag: 'Saluran & Penyimpanan',
+        desc: 'Ureter menyalurkan urin ke kandung kemih (kapasitas hingga ~800 mL), lalu dikeluarkan melalui uretra saat berkemih.',
+        m1Label: 'Kapasitas Vesika', m1Val: 'Hingga 800 mL',
+        m2Label: 'Ekskresi Harian', m2Val: '~1,5 L/hari',
+        pos3D: [-0.65, -1.75, 0.1],
+        pos2D: [105, 175]
+      },
+      {
+        id: 'adrenal',
+        name: 'Kelenjar Adrenal',
+        tag: 'Endokrin Suprarenal',
+        desc: 'Terletak di puncak ginjal; korteks adrenal menghasilkan hormon Aldosteron yang meningkatkan reabsorpsi Na⁺ di tubulus distal.',
+        m1Label: 'Hormon Utama', m1Val: 'Aldosteron',
+        m2Label: 'Target', m2Val: 'TKD & Kolektivus',
+        pos3D: [0.22, 1.92, 0.0],
+        pos2D: [-18, -182]
+      }
+    ];
+
+    function populateKidneyList() {
+      const list = document.getElementById('kidney-structure-list');
+      list.innerHTML = KIDNEY_STRUCTURES.map(s => `
+        <button onclick="selectKidneyStructure('${s.id}')" class="text-left px-2.5 py-1.5 rounded-lg bg-slate-900/90 hover:bg-cyan-500/25 border border-slate-800 hover:border-cyan-400/50 text-[11px] font-semibold text-slate-200 transition flex items-center justify-between">
+          <span><i class="fa-solid fa-circle-dot text-cyan-400 mr-1.5 text-[9px]"></i>${s.name}</span>
+          <i class="fa-solid fa-chevron-right text-[9px] text-slate-500"></i>
+        </button>
+      `).join('');
+    }
+
+    function selectKidneyStructure(id) {
+      const s = KIDNEY_STRUCTURES.find(item => item.id === id);
+      if (!s) return;
+      document.getElementById('k-inspect-tag').textContent = s.tag;
+      document.getElementById('k-inspect-title').textContent = s.name;
+      document.getElementById('k-inspect-desc').textContent = s.desc;
+      document.getElementById('k-inspect-metrics').innerHTML = `
+        <div class="bg-slate-950/80 px-2 py-1.5 rounded border border-cyan-500/30">
+          <span class="text-slate-400 block text-[10px]">${s.m1Label}</span>
+          <span class="font-mono font-bold text-cyan-300 text-[11px]">${s.m1Val}</span>
+        </div>
+        <div class="bg-slate-950/80 px-2 py-1.5 rounded border border-amber-500/30">
+          <span class="text-slate-400 block text-[10px]">${s.m2Label}</span>
+          <span class="font-mono font-bold text-amber-300 text-[11px]">${s.m2Val}</span>
+        </div>
+      `;
+    }
+
+    function createOrganicTexture(type) {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      if (type === 'cortex') {
+        ctx.fillStyle = '#bd4c4a';
+        ctx.fillRect(0, 0, 512, 512);
+        for (let i = 0; i < 3200; i++) {
+          ctx.fillStyle = Math.random() > 0.5 ? 'rgba(240,140,130,0.25)' : 'rgba(105,22,28,0.28)';
+          ctx.beginPath();
+          ctx.arc(Math.random() * 512, Math.random() * 512, 1 + Math.random() * 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (type === 'medulla') {
+        const grad = ctx.createLinearGradient(0, 0, 0, 512);
+        grad.addColorStop(0, '#8f2434');
+        grad.addColorStop(1, '#54111c');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 512, 512);
+        for (let i = 0; i < 180; i++) {
+          const x = (i / 180) * 512;
+          ctx.strokeStyle = i % 2 === 0 ? 'rgba(225,125,135,0.24)' : 'rgba(45,8,14,0.36)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x + (Math.random() - 0.5) * 6, 512);
+          ctx.stroke();
+        }
+      } else {
+        ctx.fillStyle = '#808080';
+        ctx.fillRect(0, 0, 512, 512);
+        for (let i = 0; i < 3800; i++) {
+          const v = Math.floor(100 + Math.random() * 56);
+          ctx.fillStyle = `rgb(${v},${v},${v})`;
+          ctx.beginPath();
+          ctx.arc(Math.random() * 512, Math.random() * 512, 1.5 + Math.random() * 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    let kidneyScene, kidneyCamera, kidneyRenderer, kidneyControls;
+    let kidneyVesselsGroup, kidneyParticlesGroup, kidneyGroup, kidneyCutMesh;
+    let kidneyBloodParticles = [];
+    let kidneyUrineParticles = [];
+    let targetKidneyCamPos = new THREE.Vector3(0, 0.05, 5.2);
+    let targetKidneyLookAt = new THREE.Vector3(0, -0.15, 0);
+    let isAnimatingKidneyCam = false;
+
+    function initKidney3D() {
+      const container = document.getElementById('kidney-3d-container');
+      if (!container || typeof THREE === 'undefined' || typeof THREE.OrbitControls === 'undefined') return;
+
+      kidneyScene = new THREE.Scene();
+      const w = container.clientWidth || 700;
+      const h = container.clientHeight || 520;
+      kidneyCamera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
+      kidneyCamera.position.copy(targetKidneyCamPos);
+
+      kidneyRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+      kidneyRenderer.setSize(w, h);
+      kidneyRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      kidneyRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+      kidneyRenderer.toneMappingExposure = 1.25;
+      container.innerHTML = '';
+      container.appendChild(kidneyRenderer.domElement);
+
+      kidneyControls = new THREE.OrbitControls(kidneyCamera, kidneyRenderer.domElement);
+      kidneyControls.enableDamping = true;
+      kidneyControls.dampingFactor = 0.06;
+      kidneyControls.minDistance = 2.2;
+      kidneyControls.maxDistance = 9.5;
+      kidneyControls.addEventListener('start', () => { isAnimatingKidneyCam = false; });
+
+      kidneyScene.add(new THREE.AmbientLight(0xdbeafe, 0.65));
+      const keyLight = new THREE.DirectionalLight(0xfff5eb, 1.35);
+      keyLight.position.set(4, 6, 6);
+      kidneyScene.add(keyLight);
+      const fillLight = new THREE.PointLight(0x38bdf8, 0.85, 15);
+      fillLight.position.set(-5, -2, 4);
+      kidneyScene.add(fillLight);
+      const rimLight = new THREE.DirectionalLight(0xf43f5e, 0.9);
+      rimLight.position.set(-3, 4, -5);
+      kidneyScene.add(rimLight);
+
+      const cortexTex = createOrganicTexture('cortex');
+      const medullaTex = createOrganicTexture('medulla');
+      const bumpTex = createOrganicTexture('bump');
+
+      const matCapsule = new THREE.MeshPhysicalMaterial({ color: 0x99262c, roughness: 0.25, clearcoat: 0.92, clearcoatRoughness: 0.14, bumpMap: bumpTex, bumpScale: 0.015 });
+      const matCortex = new THREE.MeshPhysicalMaterial({ map: cortexTex, bumpMap: bumpTex, bumpScale: 0.025, roughness: 0.34, clearcoat: 0.72, transparent: true, opacity: 0.88 });
+      const matMedulla = new THREE.MeshPhysicalMaterial({ map: medullaTex, bumpMap: bumpTex, bumpScale: 0.02, roughness: 0.3, clearcoat: 0.78 });
+      const matPelvis = new THREE.MeshPhysicalMaterial({ color: 0xfde047, roughness: 0.18, clearcoat: 1.0, transparent: true, opacity: 0.36, depthWrite: false });
+      const matArtery = new THREE.MeshPhysicalMaterial({ color: 0xef4444, roughness: 0.18, clearcoat: 1.0, transparent: true, opacity: 0.38, depthWrite: false });
+      const matVein = new THREE.MeshPhysicalMaterial({ color: 0x3b82f6, roughness: 0.18, clearcoat: 1.0, transparent: true, opacity: 0.38, depthWrite: false });
+      const matAdrenal = new THREE.MeshPhysicalMaterial({ color: 0xeab308, roughness: 0.42, bumpMap: bumpTex, bumpScale: 0.03, clearcoat: 0.55 });
+
+      kidneyGroup = new THREE.Group();
+      kidneyScene.add(kidneyGroup);
+
+      const beanShape = new THREE.Shape();
+      beanShape.moveTo(-0.3, 1.65);
+      beanShape.bezierCurveTo(0.8, 1.85, 1.55, 0.95, 1.55, 0.0);
+      beanShape.bezierCurveTo(1.55, -0.95, 0.8, -1.85, -0.3, -1.65);
+      beanShape.bezierCurveTo(-0.85, -1.5, -0.85, -0.7, -0.45, -0.35);
+      beanShape.bezierCurveTo(-0.25, -0.15, -0.25, 0.15, -0.45, 0.35);
+      beanShape.bezierCurveTo(-0.85, 0.7, -0.85, 1.5, -0.3, 1.65);
+
+      const backMesh = new THREE.Mesh(new THREE.ExtrudeGeometry(beanShape, { depth: 0.55, bevelEnabled: true, bevelThickness: 0.28, bevelSize: 0.22, bevelSegments: 8, curveSegments: 32 }), matCapsule);
+      backMesh.position.z = -0.62;
+      kidneyGroup.add(backMesh);
+
+      kidneyCutMesh = new THREE.Mesh(new THREE.ExtrudeGeometry(beanShape, { depth: 0.14, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 4, curveSegments: 32 }), matCortex);
+      kidneyCutMesh.position.z = -0.06;
+      kidneyGroup.add(kidneyCutMesh);
+
+      const pyramidAngles = [-1.05, -0.75, -0.45, -0.15, 0.15, 0.45, 0.75, 1.05];
+      pyramidAngles.forEach(ang => {
+        const pyrMesh = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.68, 20), matMedulla);
+        pyrMesh.position.set(Math.cos(ang) * 0.72 + 0.12, Math.sin(ang) * 0.72 * 1.35, 0.16);
+        pyrMesh.rotation.z = ang + Math.PI / 2;
+        pyrMesh.scale.set(1, 1, 0.42);
+        kidneyGroup.add(pyrMesh);
+
+        const calyxMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.145, 0.28, 12), matPelvis);
+        calyxMesh.position.set(Math.cos(ang) * 0.36 - 0.05, Math.sin(ang) * 0.48, 0.22);
+        calyxMesh.rotation.z = ang + Math.PI / 2;
+        kidneyGroup.add(calyxMesh);
+      });
+
+      const pelvisCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.12, 0.1, 0.22),
+        new THREE.Vector3(-0.42, -0.08, 0.22),
+        new THREE.Vector3(-0.68, -0.48, 0.16),
+        new THREE.Vector3(-0.76, -1.25, 0.08),
+        new THREE.Vector3(-0.55, -2.15, 0.02),
+        new THREE.Vector3(-0.45, -2.85, 0.0)
+      ]);
+      const pelvisTube = new THREE.Mesh(new THREE.TubeGeometry(pelvisCurve, 44, 0.115, 16, false), matPelvis);
+      pelvisTube.renderOrder = 4;
+      kidneyGroup.add(pelvisTube);
+
+      const funnelMesh = new THREE.Mesh(new THREE.SphereGeometry(0.32, 20, 16), matPelvis);
+      funnelMesh.scale.set(1.1, 1.35, 0.42);
+      funnelMesh.position.set(-0.28, -0.02, 0.22);
+      funnelMesh.renderOrder = 4;
+      kidneyGroup.add(funnelMesh);
+
+      const bladderMesh = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 20), matPelvis);
+      bladderMesh.scale.set(1.15, 0.95, 0.85);
+      bladderMesh.position.set(-0.45, -2.42, 0.0);
+      bladderMesh.renderOrder = 4;
+      kidneyGroup.add(bladderMesh);
+
+      const urethraMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.45, 12), matPelvis);
+      urethraMesh.position.set(-0.45, -2.92, 0.0);
+      urethraMesh.renderOrder = 4;
+      kidneyGroup.add(urethraMesh);
+
+      const adrenalMesh = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.48, 16), matAdrenal);
+      adrenalMesh.position.set(0.18, 1.88, -0.1);
+      adrenalMesh.rotation.z = -0.18;
+      adrenalMesh.scale.set(1.1, 0.85, 0.65);
+      kidneyGroup.add(adrenalMesh);
+
+      kidneyVesselsGroup = new THREE.Group();
+      kidneyGroup.add(kidneyVesselsGroup);
+
+      const arteryCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-1.85, 0.35, 0.05),
+        new THREE.Vector3(-1.05, 0.28, 0.12),
+        new THREE.Vector3(-0.45, 0.22, 0.18),
+        new THREE.Vector3(0.25, 0.75, 0.24),
+        new THREE.Vector3(0.85, 1.15, 0.24)
+      ]);
+      const artMesh = new THREE.Mesh(new THREE.TubeGeometry(arteryCurve, 36, 0.125, 16, false), matArtery);
+      artMesh.renderOrder = 4;
+      kidneyVesselsGroup.add(artMesh);
+
+      [-0.8, -0.25, 0.35, 0.85].forEach(ang => {
+        const branch = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-0.45, 0.22, 0.18),
+          new THREE.Vector3(Math.cos(ang) * 0.45, Math.sin(ang) * 0.55, 0.24),
+          new THREE.Vector3(Math.cos(ang) * 0.98, Math.sin(ang) * 1.25, 0.23)
+        ]);
+        const bMesh = new THREE.Mesh(new THREE.TubeGeometry(branch, 20, 0.048, 10, false), matArtery);
+        bMesh.renderOrder = 4;
+        kidneyVesselsGroup.add(bMesh);
+      });
+
+      const veinCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-1.85, -0.22, 0.15),
+        new THREE.Vector3(-1.05, -0.22, 0.20),
+        new THREE.Vector3(-0.45, -0.18, 0.24),
+        new THREE.Vector3(0.25, -0.72, 0.24),
+        new THREE.Vector3(0.85, -1.12, 0.24)
+      ]);
+      const veinMesh = new THREE.Mesh(new THREE.TubeGeometry(veinCurve, 36, 0.14, 16, false), matVein);
+      veinMesh.renderOrder = 4;
+      kidneyVesselsGroup.add(veinMesh);
+
+      [-0.85, -0.3, 0.3, 0.8].forEach(ang => {
+        const branch = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-0.45, -0.18, 0.24),
+          new THREE.Vector3(Math.cos(ang) * 0.48, Math.sin(ang) * 0.52, 0.25),
+          new THREE.Vector3(Math.cos(ang) * 0.96, Math.sin(ang) * 1.22, 0.23)
+        ]);
+        const bMesh = new THREE.Mesh(new THREE.TubeGeometry(branch, 20, 0.05, 10, false), matVein);
+        bMesh.renderOrder = 4;
+        kidneyVesselsGroup.add(bMesh);
+      });
+
+      kidneyParticlesGroup = new THREE.Group();
+      kidneyGroup.add(kidneyParticlesGroup);
+
+      const artDotGeo = new THREE.SphereGeometry(0.068, 12, 12);
+      const artDotMat = new THREE.MeshBasicMaterial({ color: 0xff4d4d });
+      for (let i = 0; i < 18; i++) {
+        const m = new THREE.Mesh(artDotGeo, artDotMat);
+        m.renderOrder = 10;
+        kidneyParticlesGroup.add(m);
+        kidneyBloodParticles.push({ mesh: m, curve: arteryCurve, t: i / 18, dir: 1 });
+      }
+      const veinDotMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+      for (let i = 0; i < 18; i++) {
+        const m = new THREE.Mesh(artDotGeo, veinDotMat);
+        m.renderOrder = 10;
+        kidneyParticlesGroup.add(m);
+        kidneyBloodParticles.push({ mesh: m, curve: veinCurve, t: i / 18, dir: -1 });
+      }
+      const urineDotGeo = new THREE.SphereGeometry(0.075, 12, 12);
+      const urineDotMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      for (let i = 0; i < 18; i++) {
+        const m = new THREE.Mesh(urineDotGeo, urineDotMat);
+        m.renderOrder = 10;
+        kidneyParticlesGroup.add(m);
+        kidneyUrineParticles.push({ mesh: m, curve: pelvisCurve, t: i / 18 });
+      }
+
+      const hCont = document.getElementById('kidney-3d-hotspots');
+      hCont.innerHTML = KIDNEY_STRUCTURES.map(s => `
+        <button id="k-pin-${s.id}" onclick="selectKidneyStructure('${s.id}')" class="hotspot-pin pointer-events-auto px-2 py-0.5 rounded-full bg-slate-950/90 hover:bg-cyan-600 text-white border border-cyan-400/70 text-[10px] font-bold shadow-lg flex items-center gap-1 backdrop-blur-md">
+          <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 pulse-cyan"></span>
+          <span>${s.name}</span>
+        </button>
+      `).join('');
+    }
+
+    function updateKidney3DHotspots() {
+      if (!kidneyCamera || !kidneyRenderer || kidneyRenderMode !== '3d') return;
+      const labelCheckbox = document.getElementById('k-layer-labels');
+      const showLabels = labelCheckbox ? labelCheckbox.checked : true;
+      const container = document.getElementById('kidney-3d-container');
+      if (!container) return;
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      KIDNEY_STRUCTURES.forEach(s => {
+        const pin = document.getElementById(`k-pin-${s.id}`);
+        if (!pin) return;
+        if (!showLabels) { pin.style.display = 'none'; return; }
+        const vec = new THREE.Vector3(...s.pos3D);
+        vec.project(kidneyCamera);
+        if (vec.z > 1) { pin.style.display = 'none'; }
+        else {
+          pin.style.display = 'flex';
+          const rawX = (vec.x * 0.5 + 0.5) * w;
+          const rawY = (-(vec.y * 0.5) + 0.5) * h;
+          const safeX = Math.max(75, Math.min(w - 75, rawX));
+          const safeY = Math.max(38, Math.min(h - 24, rawY));
+          pin.style.left = `${safeX}px`;
+          pin.style.top = `${safeY}px`;
+        }
+      });
+    }
+
+    function setKidneyCameraPreset(preset) {
+      if (!kidneyCamera) return;
+      isAnimatingKidneyCam = true;
+      if (preset === 'front') { targetKidneyCamPos.set(0, 0.05, 5.2); targetKidneyLookAt.set(0, -0.15, 0); }
+      else if (preset === 'cross') { targetKidneyCamPos.set(0.35, 0.05, 4.1); targetKidneyLookAt.set(0.2, 0.0, 0.15); }
+      else if (preset === 'pelvis') { targetKidneyCamPos.set(-0.25, -0.05, 2.75); targetKidneyLookAt.set(-0.15, -0.05, 0.2); }
+      else if (preset === 'tract') { targetKidneyCamPos.set(-0.4, -0.8, 6.8); targetKidneyLookAt.set(-0.3, -0.8, 0); }
+    }
+
+    function updateKidneyLayers() {
+      const cutawayEl = document.getElementById('k-layer-cutaway');
+      const vesselsEl = document.getElementById('k-layer-vessels');
+      const particlesEl = document.getElementById('k-layer-particles');
+      const cutaway = cutawayEl ? cutawayEl.checked : true;
+      if (kidneyCutMesh && kidneyCutMesh.material) {
+        kidneyCutMesh.material.opacity = cutaway ? 0.55 : 0.94;
+      }
+      if (kidneyVesselsGroup) kidneyVesselsGroup.visible = vesselsEl ? vesselsEl.checked : true;
+      if (kidneyParticlesGroup) kidneyParticlesGroup.visible = particlesEl ? particlesEl.checked : true;
+    }
+
+    function setKidneyRenderMode(mode) {
+      kidneyRenderMode = mode;
+      const btn3d = document.getElementById('kidney-btn-3d');
+      const btn2d = document.getElementById('kidney-btn-2d');
+      const cont3d = document.getElementById('kidney-3d-container');
+      const presets3d = document.getElementById('left-kidney-3d-presets');
+      const ctrl2d = document.getElementById('kidney-2d-controls');
+      const canv2d = document.getElementById('kidney-2d-canvas');
+      const badge = document.getElementById('kidney-mode-badge');
+
+      if (mode === '3d') {
+        btn3d.className = 'px-2.5 py-1 rounded-md text-[11px] font-bold transition flex items-center gap-1.5 bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow';
+        btn2d.className = 'px-2.5 py-1 rounded-md text-[11px] font-bold transition flex items-center gap-1.5 bg-slate-800/90 text-slate-300 hover:text-white';
+        cont3d.classList.remove('hidden');
+        if (presets3d) presets3d.classList.remove('hidden');
+        ctrl2d.classList.add('hidden'); canv2d.classList.add('hidden');
+        badge.innerHTML = '<i class="fa-solid fa-rotate mr-1 text-amber-400"></i> Seret untuk rotasi 3D • Scroll untuk zoom';
+        requestAnimationFrame(() => handleResizeAll());
+      } else {
+        btn2d.className = 'px-2.5 py-1 rounded-md text-[11px] font-bold transition flex items-center gap-1.5 bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow';
+        btn3d.className = 'px-2.5 py-1 rounded-md text-[11px] font-bold transition flex items-center gap-1.5 bg-slate-800/90 text-slate-300 hover:text-white';
+        cont3d.classList.add('hidden');
+        if (presets3d) presets3d.classList.add('hidden');
+        ctrl2d.classList.remove('hidden'); canv2d.classList.remove('hidden');
+        badge.innerHTML = '<i class="fa-solid fa-hand mr-1 text-amber-400"></i> Seret untuk geser • Scroll untuk zoom 2D';
+        reset2DView('kidney');
+      }
+    }
+
+    function renderKidney2D(time) {
+      const canvas = document.getElementById('kidney-2d-canvas');
+      if (!canvas || kidneyRenderMode !== '2d') return;
+      resizeCanvasElement(canvas);
+      const ctx = canvas.getContext('2d');
+      const dpr = window.devicePixelRatio || 1;
+      const vw = canvas.width / dpr;
+      const vh = canvas.height / dpr;
+
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, vw, vh);
+
+      const st = view2DState.kidney;
+      const cx = vw * 0.45 + st.panX;
+      const cy = vh * 0.47 + st.panY;
+      const baseScale = Math.min(vw / 820, vh / 530);
+      const scale = baseScale * st.zoom;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+
+      // Kelenjar Adrenal
+      ctx.save();
+      const adrGrad = ctx.createLinearGradient(-45, -210, 35, -165);
+      adrGrad.addColorStop(0, '#fef08a');
+      adrGrad.addColorStop(0.6, '#eab308');
+      adrGrad.addColorStop(1, '#a16207');
+      ctx.fillStyle = adrGrad;
+      ctx.beginPath();
+      ctx.moveTo(-58, -172);
+      ctx.quadraticCurveTo(-18, -218, 34, -174);
+      ctx.quadraticCurveTo(-12, -162, -58, -172);
+      ctx.fill();
+      ctx.strokeStyle = '#ca8a04'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.restore();
+
+      // Kapsul & Korteks Ginjal
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.75)';
+      ctx.shadowBlur = 28;
+      ctx.shadowOffsetY = 14;
+      ctx.beginPath();
+      ctx.moveTo(20, -170);
+      ctx.bezierCurveTo(-115, -190, -180, -90, -180, 0);
+      ctx.bezierCurveTo(-180, 90, -115, 190, 20, 170);
+      ctx.bezierCurveTo(75, 160, 82, 78, 44, 36);
+      ctx.bezierCurveTo(24, 16, 24, -16, 44, -36);
+      ctx.bezierCurveTo(82, -78, 75, -160, 20, -170);
+      ctx.closePath();
+
+      const cortexGrad = ctx.createRadialGradient(-55, -25, 20, -25, 0, 205);
+      cortexGrad.addColorStop(0, '#e38076');
+      cortexGrad.addColorStop(0.65, '#b84345');
+      cortexGrad.addColorStop(1, '#7f1d28');
+      ctx.fillStyle = cortexGrad;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#fda4af';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.restore();
+
+      // Pelvis Renalis, Kaliks, Ureter, Kandung Kemih, Uretra
+      const pelvisGrad = ctx.createLinearGradient(-20, -40, 100, 180);
+      pelvisGrad.addColorStop(0, '#fef9c3');
+      pelvisGrad.addColorStop(0.5, '#facc15');
+      pelvisGrad.addColorStop(1, '#ca8a04');
+      ctx.fillStyle = pelvisGrad;
+
+      const pyrAngles = [-2.22, -2.58, -2.94, 2.94, 2.58, 2.22];
+      pyrAngles.forEach(ang => {
+        ctx.beginPath();
+        ctx.moveTo(24, 0);
+        ctx.lineTo(Math.cos(ang) * 70 - 9, Math.sin(ang) * 92 - 9);
+        ctx.lineTo(Math.cos(ang) * 70 + 9, Math.sin(ang) * 92 + 9);
+        ctx.closePath();
+        ctx.fill();
+      });
+
+      ctx.beginPath();
+      ctx.moveTo(10, -26);
+      ctx.quadraticCurveTo(64, -24, 84, 34);
+      ctx.quadraticCurveTo(100, 105, 96, 185);
+      ctx.lineTo(116, 185);
+      ctx.quadraticCurveTo(120, 92, 96, 18);
+      ctx.quadraticCurveTo(74, -44, 10, -44);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#713f12'; ctx.lineWidth = 2; ctx.stroke();
+
+      ctx.beginPath();
+      ctx.ellipse(106, 202, 34, 22, 0, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+      ctx.fillRect(101, 222, 10, 22);
+
+      // 8 Piramida Medula Renalis berlurik
+      pyrAngles.forEach(ang => {
+        ctx.save();
+        ctx.translate(Math.cos(ang) * 105, Math.sin(ang) * 124);
+        ctx.rotate(ang);
+        const pGrad = ctx.createLinearGradient(-40, 0, 40, 0);
+        pGrad.addColorStop(0, '#58111a');
+        pGrad.addColorStop(0.55, '#991b2b');
+        pGrad.addColorStop(1, '#fda4af');
+        ctx.fillStyle = pGrad;
+        ctx.beginPath();
+        ctx.moveTo(40, 0);
+        ctx.quadraticCurveTo(-24, -32, -42, -20);
+        ctx.quadraticCurveTo(-50, 0, -42, 20);
+        ctx.quadraticCurveTo(-24, 32, 40, 0);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(255,220,225,0.28)';
+        ctx.lineWidth = 1;
+        for (let s = -14; s <= 14; s += 3.5) {
+          ctx.beginPath();
+          ctx.moveTo(32, s * 0.14);
+          ctx.lineTo(-40, s);
+          ctx.stroke();
+        }
+        ctx.restore();
+      });
+
+      const vesselsEl = document.getElementById('k-layer-vessels');
+      if (vesselsEl ? vesselsEl.checked : true) {
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#7f1d1d'; ctx.lineWidth = 18;
+        ctx.beginPath(); ctx.moveTo(215, -28); ctx.quadraticCurveTo(110, -28, 38, -16); ctx.stroke();
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.45)'; ctx.lineWidth = 11; ctx.stroke();
+
+        ctx.strokeStyle = '#1e3a8a'; ctx.lineWidth = 20;
+        ctx.beginPath(); ctx.moveTo(215, 14); ctx.quadraticCurveTo(110, 14, 38, 8); ctx.stroke();
+        ctx.strokeStyle = 'rgba(96, 165, 250, 0.45)'; ctx.lineWidth = 12; ctx.stroke();
+      }
+
+      const particlesEl = document.getElementById('k-layer-particles');
+      if (particlesEl ? particlesEl.checked : true) {
+        const phase = (time * 0.0005 * simSpeed) % 1;
+        for (let i = 0; i < 8; i++) {
+          const t = (phase + i / 8) % 1;
+          ctx.save();
+          ctx.shadowColor = '#ef4444'; ctx.shadowBlur = 10;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath(); ctx.arc(215 - t * 177, -28 + t * t * 12, 4.5, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2; ctx.stroke();
+          ctx.restore();
+
+          ctx.save();
+          ctx.shadowColor = '#38bdf8'; ctx.shadowBlur = 10;
+          ctx.fillStyle = '#e0f2fe';
+          ctx.beginPath(); ctx.arc(38 + t * 177, 8 + (1 - Math.pow(1 - t, 2)) * 6, 4.5, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 2; ctx.stroke();
+          ctx.restore();
+
+          ctx.save();
+          ctx.shadowColor = '#facc15'; ctx.shadowBlur = 10;
+          ctx.fillStyle = '#fef9c3';
+          const ux = 68 + Math.sin(t * Math.PI * 0.7) * 38;
+          const uy = -12 + t * 212;
+          ctx.beginPath(); ctx.arc(ux, uy, 4.8, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#ca8a04'; ctx.lineWidth = 1.8; ctx.stroke();
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+
+      const labelEl = document.getElementById('k-layer-labels');
+      const showLabels = labelEl ? labelEl.checked : true;
+      KIDNEY_STRUCTURES.forEach(s => {
+        const pin = document.getElementById(`k-pin-${s.id}`);
+        if (!pin) return;
+        if (!showLabels) {
+          pin.style.display = 'none';
+          return;
+        }
+        pin.style.display = 'flex';
+        const rawX = cx + s.pos2D[0] * scale;
+        const rawY = cy + s.pos2D[1] * scale;
+        const safeX = Math.max(75, Math.min(vw - 75, rawX));
+        const safeY = Math.max(38, Math.min(vh - 24, rawY));
+        pin.style.left = `${safeX}px`;
+        pin.style.top = `${safeY}px`;
+      });
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // 4. MODUL 2: NEFRON & PEMBENTUKAN URIN (3D PBR + 2D MEDIS + PODOSIT)
+    // =========================================================================
+    let nephronScene, nephronCamera, nephronRenderer, nephronControls;
+    let nephronMainGroup, podocyteMicroGroup, nephronCapGroup, nephronMolGroup;
+    let nephronCurves = {};
+    let nephronParticles = [];
+    let targetNephronCam = new THREE.Vector3(0, 0.12, 6.75);
+    let targetNephronLook = new THREE.Vector3(0, 0.05, 0);
+    let isAnimatingNephronCam = false;
+
+    const NEPHRON_HOTSPOTS = [
+      { id: 'bowman', name: 'Glomerulus & Kapsul Bowman', pos3D: [-1.85, 0.72, 0.35], offsetY: 28, offsetX: -40 },
+      { id: 'pct', name: 'Tubulus Kontortus Proksimal', pos3D: [-0.72, 1.78, 0.25], offsetY: -28, offsetX: 35 },
+      { id: 'henle', name: 'Lengkung Henle (Medula)', pos3D: [-0.15, -2.05, 0.1], offsetY: 16, offsetX: 0 },
+      { id: 'dct', name: 'Tubulus Kontortus Distal', pos3D: [0.85, 1.72, 0.25], offsetY: -28, offsetX: 25 },
+      { id: 'cd', name: 'Duktus Kolektivus', pos3D: [1.72, -0.35, 0.1], offsetY: 0, offsetX: 28 }
+    ];
+
+    function resolveHotspotCollisions(pins, vw, vh) {
+      const placed = [];
+      pins.forEach(p => {
+        if (!p.el || p.el.style.display === 'none') return;
+        const rect = p.el.getBoundingClientRect();
+        const pw = Math.max(rect.width || 0, 155);
+        const ph = Math.max(rect.height || 0, 26);
+        let x = p.x;
+        let y = p.y;
+
+        for (let iter = 0; iter < 8; iter++) {
+          let moved = false;
+          for (const prev of placed) {
+            const dx = x - prev.x;
+            const dy = y - prev.y;
+            const minX = (pw + prev.w) * 0.5 + 12;
+            const minY = (ph + prev.h) * 0.5 + 8;
+            if (Math.abs(dx) < minX && Math.abs(dy) < minY) {
+              const overlapX = minX - Math.abs(dx);
+              const overlapY = minY - Math.abs(dy);
+              if (overlapY <= overlapX) {
+                y += (dy >= 0 ? 1 : -1) * overlapY;
+              } else {
+                x += (dx >= 0 ? 1 : -1) * overlapX;
+              }
+              moved = true;
+            }
+          }
+          if (!moved) break;
+        }
+
+        x = Math.max(pw * 0.5 + 8, Math.min(vw - pw * 0.5 - 8, x));
+        y = Math.max(38, Math.min(vh - 24, y));
+        p.el.style.left = `${x}px`;
+        p.el.style.top = `${y}px`;
+        placed.push({ x, y, w: pw, h: ph });
+      });
+    }
+
+    function initNephron3D() {
+      const container = document.getElementById('nephron-3d-container');
+      if (!container || typeof THREE === 'undefined' || typeof THREE.OrbitControls === 'undefined') return;
+
+      nephronScene = new THREE.Scene();
+      const w = container.clientWidth || 700;
+      const h = container.clientHeight || 520;
+      nephronCamera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
+      nephronCamera.position.copy(targetNephronCam);
+
+      nephronRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+      nephronRenderer.setSize(w, h);
+      nephronRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      nephronRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+      container.innerHTML = '';
+      container.appendChild(nephronRenderer.domElement);
+
+      nephronControls = new THREE.OrbitControls(nephronCamera, nephronRenderer.domElement);
+      nephronControls.enableDamping = true;
+      nephronControls.dampingFactor = 0.06;
+      nephronControls.minDistance = 2.2;
+      nephronControls.maxDistance = 10.5;
+      nephronControls.addEventListener('start', () => { isAnimatingNephronCam = false; });
+
+      nephronScene.add(new THREE.AmbientLight(0xe0f2fe, 0.72));
+      const dLight = new THREE.DirectionalLight(0xffffff, 1.25);
+      dLight.position.set(4, 6, 6);
+      nephronScene.add(dLight);
+      const pLight = new THREE.PointLight(0xf59e0b, 0.9, 16);
+      pLight.position.set(-3, 2, 4);
+      nephronScene.add(pLight);
+
+      nephronMainGroup = new THREE.Group();
+      nephronScene.add(nephronMainGroup);
+
+      const splitPlane = new THREE.Mesh(
+        new THREE.PlaneGeometry(6.5, 2.2),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.12, side: THREE.DoubleSide })
+      );
+      splitPlane.rotation.x = Math.PI / 2;
+      splitPlane.position.y = -0.15;
+      nephronMainGroup.add(splitPlane);
+
+      const matBowman = new THREE.MeshPhysicalMaterial({ color: 0xfbbf24, roughness: 0.25, clearcoat: 0.9, transparent: true, opacity: 0.42, depthWrite: false });
+      const matTubule = new THREE.MeshPhysicalMaterial({ color: 0xd97706, roughness: 0.35, clearcoat: 0.7, transparent: true, opacity: 0.44, depthWrite: false });
+      const matCollector = new THREE.MeshPhysicalMaterial({ color: 0xb45309, roughness: 0.3, clearcoat: 0.8, transparent: true, opacity: 0.44, depthWrite: false });
+      const matGlom = new THREE.MeshPhysicalMaterial({ color: 0xef4444, roughness: 0.22, clearcoat: 0.95 });
+      const matCap = new THREE.MeshPhysicalMaterial({ color: 0x3b82f6, roughness: 0.25, transparent: true, opacity: 0.36, depthWrite: false });
+
+      const bowmanMesh = new THREE.Mesh(new THREE.SphereGeometry(0.45, 24, 20), matBowman);
+      bowmanMesh.position.set(-1.85, 1.25, 0);
+      nephronMainGroup.add(bowmanMesh);
+
+      const glomMesh = new THREE.Mesh(new THREE.TorusKnotGeometry(0.22, 0.065, 64, 12, 2, 3), matGlom);
+      glomMesh.position.set(-1.88, 1.25, 0);
+      nephronMainGroup.add(glomMesh);
+
+      const afferentCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(-2.85, 1.45, 0), new THREE.Vector3(-2.1, 1.32, 0)]);
+      nephronMainGroup.add(new THREE.Mesh(new THREE.TubeGeometry(afferentCurve, 16, 0.085, 12, false), matGlom));
+      const efferentCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(-2.1, 1.15, 0), new THREE.Vector3(-2.75, 0.95, 0)]);
+      nephronMainGroup.add(new THREE.Mesh(new THREE.TubeGeometry(efferentCurve, 16, 0.055, 12, false), matGlom));
+
+      const tubuleCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-1.42, 1.25, 0),
+        new THREE.Vector3(-1.05, 1.62, 0.18),
+        new THREE.Vector3(-0.72, 1.15, -0.15),
+        new THREE.Vector3(-0.42, 1.52, 0.12),
+        new THREE.Vector3(-0.35, -0.25, 0),
+        new THREE.Vector3(-0.35, -1.85, 0),
+        new THREE.Vector3(-0.12, -2.12, 0),
+        new THREE.Vector3(0.12, -1.85, 0),
+        new THREE.Vector3(0.15, -0.25, 0),
+        new THREE.Vector3(0.45, 1.52, 0.15),
+        new THREE.Vector3(0.85, 1.18, -0.15),
+        new THREE.Vector3(1.22, 1.55, 0.1),
+        new THREE.Vector3(1.68, 1.32, 0)
+      ]);
+      nephronCurves.tubule = tubuleCurve;
+      nephronMainGroup.add(new THREE.Mesh(new THREE.TubeGeometry(tubuleCurve, 90, 0.11, 14, false), matTubule));
+
+      const collectorCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(1.68, 1.75, 0),
+        new THREE.Vector3(1.68, 0.0, 0),
+        new THREE.Vector3(1.68, -2.15, 0)
+      ]);
+      nephronCurves.collector = collectorCurve;
+      nephronMainGroup.add(new THREE.Mesh(new THREE.TubeGeometry(collectorCurve, 32, 0.145, 14, false), matCollector));
+
+      nephronCapGroup = new THREE.Group();
+      nephronMainGroup.add(nephronCapGroup);
+      const capCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-2.75, 0.95, 0),
+        new THREE.Vector3(-0.95, 0.95, 0.25),
+        new THREE.Vector3(-0.55, -1.95, 0.2),
+        new THREE.Vector3(0.32, -1.95, -0.2),
+        new THREE.Vector3(0.88, 0.95, 0.22),
+        new THREE.Vector3(2.35, 0.85, 0)
+      ]);
+      nephronCapGroup.add(new THREE.Mesh(new THREE.TubeGeometry(capCurve, 64, 0.055, 10, false), matCap));
+
+      nephronMolGroup = new THREE.Group();
+      nephronMainGroup.add(nephronMolGroup);
+      nephronParticles = [];
+      const molGeo = new THREE.SphereGeometry(0.068, 10, 10);
+      for (let i = 0; i < 24; i++) {
+        const col = i % 3 === 0 ? 0x38bdf8 : i % 3 === 1 ? 0x34d399 : 0xfbbf24;
+        const m = new THREE.Mesh(molGeo, new THREE.MeshBasicMaterial({ color: col }));
+        nephronMolGroup.add(m);
+        nephronParticles.push({ mesh: m, curve: tubuleCurve, t: i / 24 });
+      }
+      for (let i = 0; i < 10; i++) {
+        const m = new THREE.Mesh(molGeo, new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+        nephronMolGroup.add(m);
+        nephronParticles.push({ mesh: m, curve: collectorCurve, t: i / 10 });
+      }
+
+      podocyteMicroGroup = new THREE.Group();
+      podocyteMicroGroup.visible = false;
+      nephronScene.add(podocyteMicroGroup);
+      const capCyl = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.65, 0.65, 3.6, 24),
+        new THREE.MeshPhysicalMaterial({ color: 0xdc2626, roughness: 0.25, transparent: true, opacity: 0.65 })
+      );
+      capCyl.rotation.z = Math.PI / 2;
+      podocyteMicroGroup.add(capCyl);
+
+      const podBody = new THREE.Mesh(
+        new THREE.SphereGeometry(0.55, 24, 20),
+        new THREE.MeshPhysicalMaterial({ color: 0x9333ea, roughness: 0.3, clearcoat: 0.8 })
+      );
+      podBody.position.set(0, 1.15, 0);
+      podBody.scale.set(1.6, 0.7, 1.1);
+      podocyteMicroGroup.add(podBody);
+
+      for (let i = -5; i <= 5; i++) {
+        const ped = new THREE.Mesh(
+          new THREE.BoxGeometry(0.22, 0.24, 1.1),
+          new THREE.MeshPhysicalMaterial({ color: 0xa855f7, roughness: 0.3 })
+        );
+        ped.position.set(i * 0.3, 0.75, 0);
+        podocyteMicroGroup.add(ped);
+      }
+
+      const hCont = document.getElementById('nephron-3d-hotspots');
+      hCont.innerHTML = NEPHRON_HOTSPOTS.map(hp => `
+        <button id="n-pin-${hp.id}" onclick="focusNephronStage('${hp.id === 'bowman' ? 'filtration' : hp.id === 'dct' || hp.id === 'cd' ? 'secretion' : 'reabsorption'}')" class="hotspot-pin pointer-events-auto px-2 py-0.5 rounded-full bg-slate-950/90 hover:bg-amber-600 text-white border border-amber-400/70 text-[10px] font-bold shadow-lg flex items-center gap-1 backdrop-blur-md whitespace-nowrap">
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+          <span>${hp.name}</span>
+        </button>
+      `).join('');
+    }
+
+    function togglePodocyteZoom() {
+      podocyteZoomMode = !podocyteZoomMode;
+      const btn = document.getElementById('podocyte-zoom-btn');
+      const title = document.getElementById('nephron-view-title');
+      if (podocyteZoomMode) {
+        btn.className = 'px-2.5 py-1 rounded-md text-[11px] font-bold bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow transition flex items-center gap-1';
+        title.textContent = 'Ultrastruktur Filtrasi: Endotel Kapiler • Membran Basal • Pedisel Podosit';
+        if (nephronMainGroup) nephronMainGroup.visible = false;
+        if (podocyteMicroGroup) podocyteMicroGroup.visible = true;
+        document.getElementById('nephron-3d-hotspots').style.display = 'none';
+      } else {
+        btn.className = 'px-2.5 py-1 rounded-md text-[11px] font-bold bg-fuchsia-600/30 hover:bg-fuchsia-600/50 text-fuchsia-200 border border-fuchsia-400/50 transition flex items-center gap-1';
+        title.textContent = 'Nefron Jukstamedular Lengkap (Korteks & Medula)';
+        if (nephronMainGroup) nephronMainGroup.visible = true;
+        if (podocyteMicroGroup) podocyteMicroGroup.visible = false;
+        document.getElementById('nephron-3d-hotspots').style.display = 'block';
+      }
+    }
+
+    function updateNephron3DHotspots() {
+      if (!nephronCamera || !nephronRenderer || nephronRenderMode !== '3d' || podocyteZoomMode) return;
+      const showLabels = document.getElementById('n-layer-labels').checked;
+      const hCont = document.getElementById('nephron-3d-hotspots');
+      hCont.style.display = showLabels ? 'block' : 'none';
+      if (!showLabels) return;
+
+      const container = document.getElementById('nephron-3d-container');
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      const activePins = [];
+      NEPHRON_HOTSPOTS.forEach(hp => {
+        const pin = document.getElementById(`n-pin-${hp.id}`);
+        if (!pin) return;
+        const vec = new THREE.Vector3(...hp.pos3D);
+        vec.project(nephronCamera);
+        if (vec.z > 1) { pin.style.display = 'none'; }
+        else {
+          pin.style.display = 'flex';
+          const rawX = (vec.x * 0.5 + 0.5) * w + (hp.offsetX || 0);
+          const rawY = (-(vec.y * 0.5) + 0.5) * h + (hp.offsetY || 0);
+          activePins.push({ el: pin, x: rawX, y: rawY });
+        }
+      });
+      resolveHotspotCollisions(activePins, w, h);
+    }
+
+    function focusNephronStage(stage) {
+      if (podocyteZoomMode) togglePodocyteZoom();
+      isAnimatingNephronCam = true;
+      if (stage === 'all') {
+        targetNephronCam.set(0, 0.12, 6.75); targetNephronLook.set(0, 0.05, 0);
+        document.getElementById('n-inspect-badge').textContent = 'Fisiologi Nefron';
+        document.getElementById('n-inspect-title').textContent = 'Tiga Tahap Pembentukan Urin';
+        document.getElementById('n-inspect-desc').textContent = 'Filtrasi terjadi di glomerulus (~180 L/hari), diikuti reabsorpsi ~99% cairan dan nutrien penting di tubulus, serta sekresi ion berlebih menuju duktus kolektivus.';
+      } else if (stage === 'filtration') {
+        targetNephronCam.set(-1.75, 1.4, 2.6); targetNephronLook.set(-1.75, 1.35, 0);
+        document.getElementById('n-inspect-badge').textContent = 'Tahap 1 • Korpuskel Renalis';
+        document.getElementById('n-inspect-title').textContent = 'Filtrasi Glomerulus (180 L/hari)';
+        document.getElementById('n-inspect-desc').textContent = 'Tekanan hidrostatik tinggi akibat arteriol eferen lebih sempit daripada aferen memaksa air, glukosa, asam amino, ion, dan urea menembus membran filtrasi menuju kapsula Bowman.';
+      } else if (stage === 'reabsorption') {
+        targetNephronCam.set(-0.35, 0.2, 4.0); targetNephronLook.set(-0.35, 0.1, 0);
+        document.getElementById('n-inspect-badge').textContent = 'Tahap 2 • TKP & Lengkung Henle';
+        document.getElementById('n-inspect-title').textContent = 'Reabsorpsi Selektif (~99% Filtrat)';
+        document.getElementById('n-inspect-desc').textContent = 'Sekitar 65% filtrat direabsorpsi di TKP (100% glukosa & asam amino kembali ke kapiler peritubular), dilanjutkan penyerapan air dan garam di lengkung Henle.';
+      } else if (stage === 'secretion') {
+        targetNephronCam.set(1.05, 0.3, 4.0); targetNephronLook.set(0.95, 0.2, 0);
+        document.getElementById('n-inspect-badge').textContent = 'Tahap 3 • TKD & Duktus Kolektivus';
+        document.getElementById('n-inspect-title').textContent = 'Sekresi Tubular & Pemekatan Urin';
+        document.getElementById('n-inspect-desc').textContent = 'Ion K⁺, H⁺ (menjaga pH darah), NH₄⁺, dan kreatinin disekresikan aktif dari darah ke filtrat sebelum urin mengalir ke duktus kolektivus.';
+      }
+    }
+
+    function updateNephronLayers() {
+      if (nephronCapGroup) nephronCapGroup.visible = document.getElementById('n-layer-capillaries').checked;
+      if (nephronMolGroup) nephronMolGroup.visible = document.getElementById('n-layer-molecules').checked;
+    }
+
+    function setNephronRenderMode(mode) {
+      nephronRenderMode = mode;
+      const btn3d = document.getElementById('nephron-btn-3d');
+      const btn2d = document.getElementById('nephron-btn-2d');
+      const cont3d = document.getElementById('nephron-3d-container');
+      const ctrl2d = document.getElementById('nephron-2d-controls');
+      const canv2d = document.getElementById('nephron-2d-canvas');
+      if (mode === '3d') {
+        btn3d.className = 'px-2.5 py-1 rounded-md text-[11px] font-bold transition flex items-center gap-1.5 bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow';
+        btn2d.className = 'px-2.5 py-1 rounded-md text-[11px] font-bold transition flex items-center gap-1.5 bg-slate-800/90 text-slate-300 hover:text-white';
+        cont3d.classList.remove('hidden');
+        ctrl2d.classList.add('hidden'); canv2d.classList.add('hidden');
+        requestAnimationFrame(() => handleResizeAll());
+      } else {
+        btn2d.className = 'px-2.5 py-1 rounded-md text-[11px] font-bold transition flex items-center gap-1.5 bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow';
+        btn3d.className = 'px-2.5 py-1 rounded-md text-[11px] font-bold transition flex items-center gap-1.5 bg-slate-800/90 text-slate-300 hover:text-white';
+        cont3d.classList.add('hidden');
+        ctrl2d.classList.remove('hidden'); canv2d.classList.remove('hidden');
+        reset2DView('nephron');
+      }
+    }
+
+    function renderNephron2D(time) {
+      const canvas = document.getElementById('nephron-2d-canvas');
+      if (!canvas || nephronRenderMode !== '2d') return;
+      resizeCanvasElement(canvas);
+      const ctx = canvas.getContext('2d');
+      const dpr = window.devicePixelRatio || 1;
+      const vw = canvas.width / dpr;
+      const vh = canvas.height / dpr;
+
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, vw, vh);
+
+      const st = view2DState.nephron;
+      ctx.translate(vw / 2 + st.panX, vh / 2 + st.panY);
+      ctx.scale(st.zoom, st.zoom);
+      ctx.translate(-vw / 2, -vh / 2);
+
+      const splitY = vh * 0.44;
+      const cortBg = ctx.createLinearGradient(0, 0, 0, splitY);
+      cortBg.addColorStop(0, '#2a1622');
+      cortBg.addColorStop(1, '#1d1226');
+      ctx.fillStyle = cortBg;
+      ctx.fillRect(0, 0, vw, splitY);
+
+      const medBg = ctx.createLinearGradient(0, splitY, 0, vh);
+      medBg.addColorStop(0, '#171225');
+      medBg.addColorStop(1, '#080c18');
+      ctx.fillStyle = medBg;
+      ctx.fillRect(0, splitY, vw, vh - splitY);
+
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath(); ctx.moveTo(0, splitY); ctx.lineTo(vw, splitY); ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.font = '700 10px JetBrains Mono, monospace';
+      ctx.fillStyle = 'rgba(248, 113, 113, 0.85)';
+      ctx.fillText('KORTEKS RENALIS (300 mOsm/L)', 14, 48);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.85)';
+      ctx.fillText('MEDULA RENALIS (300 → 1200 mOsm/L)', 14, splitY + 18);
+
+      if (podocyteZoomMode) {
+        const cx = vw * 0.5;
+        const cy = vh * 0.54;
+        const capGrad = ctx.createLinearGradient(0, cy - 75, 0, cy + 75);
+        capGrad.addColorStop(0, '#7f1d1d'); capGrad.addColorStop(0.5, '#dc2626'); capGrad.addColorStop(1, '#7f1d1d');
+        ctx.fillStyle = capGrad;
+        ctx.beginPath(); ctx.roundRect(vw * 0.14, cy - 68, vw * 0.72, 136, 68); ctx.fill();
+
+        const t = (time * 0.0004 * simSpeed) % 1;
+        for (let i = 0; i < 4; i++) {
+          const rx = vw * 0.2 + ((t + i * 0.25) % 1) * (vw * 0.6);
+          const ry = cy + Math.sin(i * 2 + t * 6) * 18;
+          ctx.fillStyle = '#991b1b'; ctx.beginPath(); ctx.ellipse(rx, ry, 26, 12, 0.15, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fca5a5'; ctx.beginPath(); ctx.ellipse(rx, ry, 13, 4.5, 0.15, 0, Math.PI * 2); ctx.fill();
+        }
+
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.45)';
+        ctx.fillRect(vw * 0.16, cy - 76, vw * 0.68, 7);
+
+        const podGrad = ctx.createRadialGradient(cx, cy - 140, 10, cx, cy - 140, 90);
+        podGrad.addColorStop(0, '#f3e8ff'); podGrad.addColorStop(1, '#6b21a8');
+        ctx.fillStyle = podGrad;
+        ctx.beginPath(); ctx.ellipse(cx, cy - 140, 90, 32, 0, 0, Math.PI * 2); ctx.fill();
+
+        const numSlits = 11;
+        const startX = vw * 0.19;
+        const stepX = (vw * 0.62) / numSlits;
+        for (let i = 0; i < numSlits; i++) {
+          const px = startX + i * stepX;
+          ctx.fillStyle = '#9333ea';
+          ctx.beginPath(); ctx.roundRect(px, cy - 102, stepX * 0.65, 25, 7); ctx.fill();
+
+          const ft = (time * 0.0012 * simSpeed + i * 0.17) % 1;
+          const fy = cy - 55 - ft * 65;
+          ctx.fillStyle = i % 3 === 0 ? '#22d3ee' : i % 3 === 1 ? '#34d399' : '#fbbf24';
+          ctx.beginPath(); ctx.arc(px + stepX * 0.82, fy, 4, 0, Math.PI * 2); ctx.fill();
+        }
+
+        document.getElementById('nephron-3d-hotspots').style.display = 'none';
+      } else {
+        const drawTube = (pts, width, colOuter, colInner) => {
+          ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+          ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+          for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+          ctx.strokeStyle = colOuter; ctx.lineWidth = width; ctx.stroke();
+          ctx.strokeStyle = colInner; ctx.lineWidth = width * 0.64; ctx.stroke();
+        };
+
+        const bx = vw * 0.20;
+        const by = vh * 0.27;
+        const bowGrad = ctx.createRadialGradient(bx, by, 10, bx, by, 40);
+        bowGrad.addColorStop(0, 'rgba(254, 240, 138, 0.45)'); bowGrad.addColorStop(1, 'rgba(217, 119, 6, 0.78)');
+        ctx.fillStyle = bowGrad;
+        ctx.beginPath(); ctx.arc(bx, by, 36, -0.75 * Math.PI, 0.75 * Math.PI); ctx.fill();
+        ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2.5; ctx.stroke();
+
+        ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 7.5;
+        ctx.beginPath(); ctx.arc(bx - 4, by, 16, 0, Math.PI * 2); ctx.stroke();
+
+        drawTube([[vw * 0.04, by - 14], [bx - 15, by - 8]], 13, '#991b1b', 'rgba(254, 202, 202, 0.4)');
+        drawTube([[bx - 15, by + 10], [vw * 0.07, by + 22]], 8, '#991b1b', 'rgba(254, 202, 202, 0.35)');
+
+        const nephronPath = [
+          [bx + 30, by], [vw * 0.29, by - 22], [vw * 0.35, by + 16], [vw * 0.41, by - 14],
+          [vw * 0.45, splitY + 10], [vw * 0.45, vh * 0.84], [vw * 0.51, vh * 0.88], [vw * 0.56, vh * 0.84],
+          [vw * 0.56, splitY - 10], [vw * 0.62, by - 20], [vw * 0.69, by + 14], [vw * 0.75, by - 12], [vw * 0.81, by]
+        ];
+        drawTube(nephronPath, 19, '#92400e', 'rgba(254, 243, 199, 0.26)');
+        drawTube([[vw * 0.81, vh * 0.16], [vw * 0.81, vh * 0.90]], 24, '#78350f', 'rgba(254, 240, 138, 0.28)');
+
+        if (document.getElementById('n-layer-capillaries').checked) {
+          ctx.strokeStyle = 'rgba(59, 130, 246, 0.62)'; ctx.lineWidth = 7;
+          ctx.beginPath();
+          ctx.moveTo(vw * 0.07, by + 22);
+          ctx.bezierCurveTo(vw * 0.35, by + 56, vw * 0.38, vh * 0.84, vw * 0.50, vh * 0.92);
+          ctx.bezierCurveTo(vw * 0.61, vh * 0.84, vw * 0.65, by + 56, vw * 0.91, by + 35);
+          ctx.stroke();
+        }
+
+        if (document.getElementById('n-layer-molecules').checked) {
+          const t = (time * 0.00035 * simSpeed) % 1;
+          for (let a = 0; a < 4; a++) {
+            const at = (t * 2 + a * 0.25) % 1;
+            const ax = vw * 0.04 + at * (bx - 16 - vw * 0.04);
+            const ay = by - 14 + at * 6;
+            ctx.fillStyle = '#ff4d4d';
+            ctx.beginPath(); ctx.arc(ax, ay, 4.5, 0, Math.PI * 2); ctx.fill();
+          }
+
+          for (let f = 0; f < 4; f++) {
+            const ft = (t * 2 + f * 0.25) % 1;
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath(); ctx.arc(bx + 4 + ft * 26, by + (f - 1.5) * 6, 4.2, 0, Math.PI * 2); ctx.fill();
+          }
+
+          const rx = vw * 0.35;
+          const ry = by + 16 + t * 34;
+          ctx.fillStyle = '#34d399';
+          ctx.beginPath(); ctx.arc(rx, ry, 4.8, 0, Math.PI * 2); ctx.fill();
+
+          const sx = vw * 0.69;
+          const sy = by + 48 - t * 34;
+          ctx.fillStyle = '#e879f9';
+          ctx.beginPath(); ctx.arc(sx, sy, 4.8, 0, Math.PI * 2); ctx.fill();
+
+          for (let p = 0; p < 16; p++) {
+            const pt = (t + p / 16) % 1;
+            const segFloat = pt * (nephronPath.length - 1);
+            const idx = Math.floor(segFloat);
+            const frac = segFloat - idx;
+            const p1 = nephronPath[idx];
+            const p2 = nephronPath[Math.min(idx + 1, nephronPath.length - 1)];
+            ctx.save();
+            const pCol = pt < 0.3 ? '#34d399' : pt < 0.6 ? '#22d3ee' : pt < 0.85 ? '#fbbf24' : '#e879f9';
+            ctx.shadowColor = pCol; ctx.shadowBlur = 8;
+            ctx.fillStyle = pCol;
+            ctx.beginPath(); ctx.arc(p1[0] + (p2[0] - p1[0]) * frac, p1[1] + (p2[1] - p1[1]) * frac, 4.8, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+          }
+
+          for (let u = 0; u < 5; u++) {
+            const ut = (t + u * 0.2) % 1;
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath(); ctx.arc(vw * 0.81, vh * 0.18 + ut * (vh * 0.70), 5, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+
+        const showLabels = document.getElementById('n-layer-labels').checked;
+        const hCont = document.getElementById('nephron-3d-hotspots');
+        hCont.style.display = showLabels ? 'block' : 'none';
+        if (showLabels) {
+          const pos2DMap = {
+            bowman: [bx - 24, by - 56],
+            pct: [vw * 0.42, by - 56],
+            henle: [vw * 0.50, vh * 0.91],
+            dct: [vw * 0.69, by - 56],
+            cd: [vw * 0.88, vh * 0.56]
+          };
+          const activePins2D = [];
+          NEPHRON_HOTSPOTS.forEach(hp => {
+            const pin = document.getElementById(`n-pin-${hp.id}`);
+            const base = pos2DMap[hp.id];
+            if (!pin || !base) return;
+            pin.style.display = 'flex';
+            const screenX = (base[0] - vw / 2) * st.zoom + vw / 2 + st.panX;
+            const screenY = (base[1] - vh / 2) * st.zoom + vh / 2 + st.panY;
+            activePins2D.push({ el: pin, x: screenX, y: screenY });
+          });
+          resolveHotspotCollisions(activePins2D, vw, vh);
+        }
+      }
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // 5. MODUL 3: GRADIEN OSMOLARITAS & COUNTERCURRENT MULTIPLIER + SLIDER
+    // =========================================================================
+    let hydrationLevel = 50;
+
+    function updateHydrationSlider(val) {
+      hydrationLevel = parseInt(val, 10);
+      const lbl = document.getElementById('hydration-label');
+      const osmEl = document.getElementById('cc-final-osm');
+      const finalOsm = Math.round(1200 - (hydrationLevel / 100) * 1100);
+      if (osmEl) osmEl.textContent = `${finalOsm} mOsm/L`;
+
+      if (lbl) {
+        if (hydrationLevel < 30) {
+          lbl.textContent = `Dehidrasi (${hydrationLevel}%) • ADH ↑`;
+          lbl.className = 'font-mono font-bold text-amber-300';
+        } else if (hydrationLevel > 70) {
+          lbl.textContent = `Hidrasi Tinggi (${hydrationLevel}%) • ADH ↓`;
+          lbl.className = 'font-mono font-bold text-cyan-300';
+        } else {
+          lbl.textContent = `Normal (${hydrationLevel}%)`;
+          lbl.className = 'font-mono font-bold text-emerald-300';
+        }
+      }
+    }
+
+    function renderCountercurrentCanvas(time) {
+      const canvas = document.getElementById('countercurrent-canvas');
+      if (!canvas || currentTab !== 3) return;
+      const ctx = canvas.getContext('2d');
+      const dpr = window.devicePixelRatio || 1;
+      const vw = canvas.width / dpr;
+      const vh = canvas.height / dpr;
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, vw, vh);
+
+      const splitY = vh * 0.25;
+      ctx.fillStyle = '#261724';
+      ctx.fillRect(0, 0, vw, splitY);
+
+      const medGrad = ctx.createLinearGradient(0, splitY, 0, vh);
+      medGrad.addColorStop(0, '#291628');
+      medGrad.addColorStop(0.5, '#4c1d3d');
+      medGrad.addColorStop(1, '#701a45');
+      ctx.fillStyle = medGrad;
+      ctx.fillRect(0, splitY, vw, vh - splitY);
+
+      const osmZones = [
+        { y: splitY - 10, val: '300 mOsm/L (Korteks)' },
+        { y: splitY + (vh - splitY) * 0.26, val: '400 mOsm/L (Medula Luar)' },
+        { y: splitY + (vh - splitY) * 0.56, val: '600 mOsm/L' },
+        { y: splitY + (vh - splitY) * 0.88, val: '1200 mOsm/L (Medula Dalam)' }
+      ];
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.textAlign = 'left';
+      osmZones.forEach(z => ctx.fillText(z.val, 14, z.y));
+
+      const descX = vw * 0.37;
+      const ascX = vw * 0.53;
+      const cdX = vw * 0.76;
+      const topY = vh * 0.17;
+      const botY = vh * 0.87;
+
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+
+      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.moveTo(vw * 0.18, topY); ctx.lineTo(descX, topY); ctx.lineTo(descX, botY);
+      ctx.arc((descX + ascX) / 2, botY, (ascX - descX) / 2, Math.PI, 0, true);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 20;
+      ctx.beginPath();
+      ctx.moveTo(ascX, botY); ctx.lineTo(ascX, topY); ctx.lineTo(cdX, topY);
+      ctx.stroke();
+
+      const adhFactor = 1 - hydrationLevel / 100;
+      ctx.strokeStyle = adhFactor > 0.5 ? '#eab308' : '#38bdf8';
+      ctx.lineWidth = 24;
+      ctx.beginPath();
+      ctx.moveTo(cdX, topY - 18); ctx.lineTo(cdX, botY + 14);
+      ctx.stroke();
+
+      if (document.getElementById('cc-vasa-toggle').checked) {
+        ctx.strokeStyle = 'rgba(239, 68, 68, 0.58)'; ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.moveTo(descX - 28, topY + 25); ctx.lineTo(descX - 28, botY + 14);
+        ctx.lineTo(ascX + 28, botY + 14); ctx.lineTo(ascX + 28, topY + 25);
+        ctx.stroke();
+      }
+
+      const t = (time * 0.001 * simSpeed) % 1;
+      const drawTransferArrow = (x1, y, x2, label, color, alpha = 1) => {
+        if (alpha <= 0.08) return;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        const curX = x1 + (x2 - x1) * t;
+        ctx.strokeStyle = color; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
+        ctx.fillStyle = color;
+        ctx.beginPath(); ctx.arc(curX, y, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.font = 'bold 10px JetBrains Mono, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(label, (x1 + x2) / 2, y - 7);
+        ctx.restore();
+      };
+
+      drawTransferArrow(descX - 8, vh * 0.44, descX - 62, 'H₂O (Osmosis)', '#38bdf8');
+      drawTransferArrow(descX - 8, vh * 0.68, descX - 62, 'H₂O (Osmosis)', '#38bdf8');
+      drawTransferArrow(ascX + 10, vh * 0.42, ascX + 64, 'NaCl (Aktif)', '#34d399');
+      drawTransferArrow(ascX + 10, vh * 0.68, ascX + 64, 'NaCl (Difusi)', '#34d399');
+
+      drawTransferArrow(cdX - 12, vh * 0.48, cdX - 68, `H₂O (ADH ${Math.round(adhFactor * 100)}%)`, '#38bdf8', Math.max(0.12, adhFactor));
+      drawTransferArrow(cdX - 12, vh * 0.78, cdX - 68, 'Urea (Difusi)', '#c084fc', Math.max(0.25, adhFactor));
+
+      const finalUrineOsm = Math.round(1200 - (hydrationLevel / 100) * 1100);
+      const midCdOsm = Math.round(600 - (hydrationLevel / 100) * 450);
+
+      const lumenBadges = [
+        { x: descX, y: topY, val: '300' },
+        { x: descX, y: vh * 0.55, val: '600' },
+        { x: (descX + ascX) / 2, y: botY + 24, val: '1200' },
+        { x: ascX, y: vh * 0.55, val: '400' },
+        { x: ascX, y: topY, val: '100' },
+        { x: cdX, y: vh * 0.55, val: String(midCdOsm) },
+        { x: cdX, y: botY, val: String(finalUrineOsm) }
+      ];
+      lumenBadges.forEach(b => {
+        ctx.fillStyle = '#060a13'; ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.roundRect(b.x - 21, b.y - 10, 42, 20, 6); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fef08a'; ctx.font = 'bold 10px JetBrains Mono, monospace'; ctx.textAlign = 'center';
+        ctx.fillText(b.val, b.x, b.y + 3.5);
+      });
+
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // 6. MODUL 4: REGULASI HORMON (DIAGRAM ANATOMIS + ALUR STEP-BY-STEP)
+    // =========================================================================
+    let hormoneMode = 'adh';
+    let clinicalSubCase = 'di';
+    let hormoneActiveStep = 0;
+    let hormoneAutoStep = true;
+    let hormoneStepTimer = 0;
+
+    const HORMONE_SCENARIOS = {
+      adh: {
+        title: 'Jalur ADH (Antidiuretic Hormone) saat Dehidrasi',
+        vol: 'Menurun → Pulih', bp: '112/74 → 120/80', osm: '312 → 300 mOsm/L', urine: '0,5 L (Pekat 1200)',
+        steps: [
+          { num: 1, title: 'Sensor Osmoreseptor Hipotalamus', desc: 'Kekurangan air meningkatkan osmolaritas darah (>300 mOsm/L). Osmoreseptor di hipotalamus mendeteksi kenaikan tekanan osmotik ini.' },
+          { num: 2, title: 'Sekresi ADH oleh Hipofisis Posterior', desc: 'Hipofisis posterior melepaskan hormon ADH (vasopresin) ke dalam aliran darah menuju ginjal.' },
+          { num: 3, title: 'Insersi Kanal Air Aquaporin-2', desc: 'ADH berikatan pada reseptor sel duktus kolektivus, memicu vesikel Aquaporin-2 menyatu ke membran apikal sehingga saluran air terbuka lebar.' },
+          { num: 4, title: 'Reabsorpsi Air & Umpan Balik Negatif', desc: 'Molekul H₂O berosmosis deras kembali ke darah. Dihasilkan urin sedikit & pekat (1200 mOsm/L), dan osmolaritas darah turun normal (umpan balik negatif).' }
+        ]
+      },
+      raas: {
+        title: 'Jalur RAAS (Renin–Angiotensin–Aldosteron)',
+        vol: 'Rendah → Pulih', bp: '92/60 → 120/80', osm: '300 mOsm/L', urine: '0,6 L (Hemat Na⁺)',
+        steps: [
+          { num: 1, title: 'Aparatus Jukstaglomerular (JGA) Melepas Renin', desc: 'Penurunan tekanan/volume darah di arteriol aferen merangsang sel JGA ginjal mensekresikan enzim Renin ke darah.' },
+          { num: 2, title: 'Hati Melepas Angiotensinogen → Angiotensin I', desc: 'Enzim Renin memecah protein plasma angiotensinogen (diproduksi hati) menjadi peptida Angiotensin I.' },
+          { num: 3, title: 'Paru-Paru (Enzim ACE) → Angiotensin II', desc: 'Enzim ACE pada endotel kapiler paru mengubah Angiotensin I menjadi hormon aktif Angiotensin II.' },
+          { num: 4, title: 'Vasokonstriksi & Pelepasan Aldosteron', desc: 'Angiotensin II menyempitkan arteriol (menaikkan tekanan darah) dan merangsang korteks adrenal melepas Aldosteron.' },
+          { num: 5, title: 'Reabsorpsi Aktif Na⁺ & Air di TKD/Kolektivus', desc: 'Aldosteron meningkatkan pompa reabsorpsi Na⁺ (diikuti air secara osmotik) sehingga volume dan tekanan darah kembali normal.' }
+        ]
+      },
+      anp: {
+        title: 'Jalur ANP (Atrial Natriuretic Peptide)',
+        vol: 'Tinggi → Turun', bp: '148/95 → 120/80', osm: '300 mOsm/L', urine: '3,2 L (Kaya Na⁺)',
+        steps: [
+          { num: 1, title: 'Peregangan Dinding Atrium Jantung', desc: 'Peningkatan volume dan tekanan darah meregangkan sel-sel otot atrium jantung.' },
+          { num: 2, title: 'Pelepasan Hormon ANP ke Sirkulasi', desc: 'Atrium jantung melepaskan peptida natriuretik atrium (ANP) sebagai antagonis alami sistem RAAS.' },
+          { num: 3, title: 'Dilatasi Arteriol Aferen & Inhibisi RAAS', desc: 'ANP melebarkan arteriol aferen (menaikkan laju filtrasi glomerulus) sekaligus menghambat pelepasan Renin dan Aldosteron.' },
+          { num: 4, title: 'Ekskresi Na⁺ & Air Meningkat (Natriuresis)', desc: 'Reabsorpsi Na⁺ di duktus kolektivus dihambat sehingga lebih banyak garam dan air dibuang dalam urin; tekanan darah turun normal.' }
+        ]
+      },
+      clinical_normal: {
+        title: 'Kondisi Normal (Homeostasis Ginjal)',
+        vol: 'Normal (5,0 L)', bp: '120/80 mmHg', osm: '300 mOsm/L', urine: '1,5 L (600 mOsm/L)',
+        steps: [
+          { num: 1, title: 'Filtrasi & Reabsorpsi Glukosa 100%', desc: 'Seluruh glukosa yang terfiltrasi diserap kembali di tubulus proksimal karena masih di bawah batas Transport Maksimum (Tm).' },
+          { num: 2, title: 'Kanal Aquaporin-2 Terbuka Proporsional', desc: 'Kadar ADH moderat menjaga keseimbangan air tubuh sehingga urin memiliki kepekatan normal dan bebas glukosa.' }
+        ]
+      },
+      clinical_di: {
+        title: 'Diabetes Insipidus (Defisiensi ADH)',
+        vol: 'Menurun (Dehidrasi)', bp: '105/68 mmHg', osm: '320 mOsm/L ↑', urine: 'Hingga 20 L (Encer!)',
+        steps: [
+          { num: 1, title: 'Kegagalan Sekresi / Respons ADH', desc: 'Hipofisis posterior gagal melepas ADH atau reseptor duktus kolektivus tidak sensitif terhadap ADH.' },
+          { num: 2, title: 'Kanal Aquaporin-2 Gagal Terbuka', desc: 'Dinding duktus kolektivus tetap impermeabel terhadap air meskipun osmolaritas darah tinggi.' },
+          { num: 3, title: 'Poliuria Urin Sangat Encer (<100 mOsm/L)', desc: 'Air terbuang masif melalui urin (hingga 20–25 L/hari), menyebabkan penderita sangat haus (polidipsia) dan berisiko dehidrasi berat.' }
+        ]
+      },
+      clinical_dm: {
+        title: 'Diabetes Melitus (Melampaui Tm Glukosa)',
+        vol: 'Menurun (Diuresis)', bp: '110/70 mmHg', osm: '326 mOsm/L ↑', urine: '4,2 L (Glukosuria!)',
+        steps: [
+          { num: 1, title: 'Hiperglikemia Berat di Darah & Filtrat', desc: 'Kadar glukosa darah sangat tinggi sehingga beban filtrasi glukosa melampaui batas Transport Maksimum (Tm > 320 mg/menit).' },
+          { num: 2, title: 'Transporter Glukosa TKP Jenuh', desc: 'Seluruh protein pembawa glukosa di tubulus proksimal jenuh sehingga kelebihan glukosa tidak dapat direabsorpsi.' },
+          { num: 3, title: 'Glukosuria & Diuresis Osmotik', desc: 'Glukosa yang tertinggal di lumen menarik air secara osmotik ke dalam urin (poliuria & glukosuria).' }
+        ]
+      }
+    };
+
+    function selectHormoneMode(mode) {
+      hormoneMode = mode;
+      hormoneActiveStep = 0;
+      hormoneStepTimer = 0;
+
+      const styles = {
+        adh: 'bg-gradient-to-r from-cyan-600 to-sky-600 text-white shadow',
+        raas: 'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow',
+        anp: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow',
+        clinical: 'bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white shadow'
+      };
+      const inactive = {
+        adh: 'bg-slate-800/90 text-cyan-300 hover:bg-slate-700',
+        raas: 'bg-slate-800/90 text-rose-300 hover:bg-slate-700',
+        anp: 'bg-slate-800/90 text-emerald-300 hover:bg-slate-700',
+        clinical: 'bg-slate-800/90 text-purple-300 hover:bg-slate-700'
+      };
+
+      ['adh', 'raas', 'anp', 'clinical'].forEach(m => {
+        const b = document.getElementById(`hmode-${m}`);
+        if (b) b.className = `hmode-btn px-2.5 py-1 rounded-md text-[11px] font-bold transition ${m === mode ? styles[m] : inactive[m]}`;
+      });
+
+      document.getElementById('h-clinical-sub').classList.toggle('hidden', mode !== 'clinical');
+      renderHormoneStepsUI();
+    }
+
+    function setClinicalCase(c) {
+      clinicalSubCase = c;
+      hormoneActiveStep = 0;
+      ['normal', 'di', 'dm'].forEach(k => {
+        const b = document.getElementById(`clin-btn-${k}`);
+        b.className = k === c ? 'w-full text-left px-2.5 py-1.5 rounded text-[11px] font-bold bg-purple-600 text-white' : 'w-full text-left px-2.5 py-1.5 rounded text-[11px] font-bold bg-slate-800 text-slate-300';
+      });
+      renderHormoneStepsUI();
+    }
+
+    function toggleHormoneAutoStep() {
+      hormoneAutoStep = !hormoneAutoStep;
+      const btn = document.getElementById('h-auto-btn');
+      if (hormoneAutoStep) {
+        btn.className = 'px-2 py-1.5 rounded-md text-[11px] font-bold bg-emerald-600 text-white flex items-center justify-center gap-1 transition';
+        btn.innerHTML = '<i class="fa-solid fa-play"></i> <span>Otomatis</span>';
+      } else {
+        btn.className = 'px-2 py-1.5 rounded-md text-[11px] font-bold bg-amber-600 text-white flex items-center justify-center gap-1 transition';
+        btn.innerHTML = '<i class="fa-solid fa-pause"></i> <span>Manual</span>';
+      }
+    }
+
+    function advanceHormoneStep() {
+      const key = hormoneMode === 'clinical' ? `clinical_${clinicalSubCase}` : hormoneMode;
+      const data = HORMONE_SCENARIOS[key];
+      hormoneActiveStep = (hormoneActiveStep + 1) % data.steps.length;
+      renderHormoneStepsUI();
+    }
+
+    function renderHormoneStepsUI() {
+      const key = hormoneMode === 'clinical' ? `clinical_${clinicalSubCase}` : hormoneMode;
+      const data = HORMONE_SCENARIOS[key];
+      if (!data) return;
+
+      document.getElementById('ind-blood-vol').textContent = data.vol;
+      document.getElementById('ind-blood-bp').textContent = data.bp;
+      document.getElementById('ind-blood-osm').textContent = data.osm;
+      document.getElementById('ind-urine-out').textContent = data.urine;
+
+      document.getElementById('h-steps-title').textContent = data.title;
+      document.getElementById('h-step-counter').textContent = `Langkah ${hormoneActiveStep + 1}/${data.steps.length}`;
+
+      const list = document.getElementById('h-steps-list');
+      list.innerHTML = data.steps.map((st, idx) => {
+        const isCurrent = idx === hormoneActiveStep;
+        return `
+          <div onclick="hormoneActiveStep=${idx}; renderHormoneStepsUI();" class="cursor-pointer p-2.5 rounded-lg border transition ${isCurrent ? 'bg-cyan-500/15 border-cyan-400 shadow-md' : 'bg-slate-950/75 border-slate-800 opacity-70 hover:opacity-100'}">
+            <div class="flex items-center gap-2">
+              <span class="w-5 h-5 rounded-full text-[11px] font-mono font-bold flex items-center justify-center shrink-0 ${isCurrent ? 'bg-cyan-400 text-slate-950' : 'bg-slate-800 text-slate-300'}">${st.num}</span>
+              <span class="text-[11px] font-bold ${isCurrent ? 'text-white' : 'text-slate-300'}">${st.title}</span>
+            </div>
+            <p class="text-[11px] text-slate-200 leading-relaxed mt-1 pl-7">${st.desc}</p>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderHormoneCanvas(time, dt) {
+      const canvas = document.getElementById('hormone-canvas');
+      if (!canvas || currentTab !== 4) return;
+      const ctx = canvas.getContext('2d');
+      const dpr = window.devicePixelRatio || 1;
+      const vw = canvas.width / dpr;
+      const vh = canvas.height / dpr;
+
+      const key = hormoneMode === 'clinical' ? `clinical_${clinicalSubCase}` : hormoneMode;
+      const data = HORMONE_SCENARIOS[key];
+
+      if (hormoneAutoStep && isGlobalPlaying) {
+        hormoneStepTimer += dt * simSpeed;
+        if (hormoneStepTimer > 3.2) {
+          hormoneStepTimer = 0;
+          hormoneActiveStep = (hormoneActiveStep + 1) % data.steps.length;
+          renderHormoneStepsUI();
+        }
+      }
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, vw, vh);
+
+      const t = (time * 0.001 * simSpeed) % 1;
+
+      const drawOrganNode = (x, y, r, title, subtitle, color, stepNum, isActive) => {
+        ctx.save();
+        if (isActive) {
+          ctx.shadowColor = color;
+          ctx.shadowBlur = 22;
+        }
+        const grad = ctx.createRadialGradient(x - r * 0.25, y - r * 0.25, 4, x, y, r);
+        grad.addColorStop(0, color);
+        grad.addColorStop(1, '#0f172a');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.lineWidth = isActive ? 3 : 1.5;
+        ctx.strokeStyle = isActive ? '#ffffff' : color;
+        ctx.stroke();
+
+        ctx.fillStyle = isActive ? '#facc15' : '#1e293b';
+        ctx.beginPath();
+        ctx.arc(x - r * 0.72, y - r * 0.72, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = isActive ? '#060a13' : '#f8fafc';
+        ctx.font = 'bold 11px JetBrains Mono, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(stepNum, x - r * 0.72, y - r * 0.72);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 11px Inter, sans-serif';
+        ctx.fillText(title, x, y + r + 15);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '10px JetBrains Mono, monospace';
+        ctx.fillText(subtitle, x, y + r + 29);
+        ctx.restore();
+      };
+
+      const drawSignalPipe = (x1, y1, x2, y2, color, label, active) => {
+        ctx.save();
+        ctx.strokeStyle = active ? color : 'rgba(148,163,184,0.28)';
+        ctx.lineWidth = active ? 3.5 : 2;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+
+        if (active) {
+          const px = x1 + (x2 - x1) * t;
+          const py = y1 + (y2 - y1) * t;
+          ctx.fillStyle = '#ffffff';
+          ctx.shadowColor = color;
+          ctx.shadowBlur = 12;
+          ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = active ? color : '#94a3b8';
+        ctx.font = 'bold 10px JetBrains Mono, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(label, (x1 + x2) / 2, (y1 + y2) / 2 - 9);
+        ctx.restore();
+      };
+
+      if (hormoneMode === 'adh' || hormoneMode === 'clinical') {
+        const isDI = key === 'clinical_di';
+        const isDM = key === 'clinical_dm';
+        const aqpOpen = isDI ? false : true;
+
+        drawOrganNode(vw * 0.16, vh * 0.28, 34, 'Hipotalamus', 'Sensor Osmoreseptor', '#38bdf8', '1', hormoneActiveStep === 0);
+        drawOrganNode(vw * 0.16, vh * 0.68, 32, 'Hipofisis Posterior', isDI ? 'Gagal Melepas ADH!' : 'Sekresi Hormon ADH', isDI ? '#ef4444' : '#06b6d4', '2', hormoneActiveStep === 1);
+
+        drawSignalPipe(vw * 0.16, vh * 0.36, vw * 0.16, vh * 0.60, '#38bdf8', 'Impuls Saraf', hormoneActiveStep <= 1);
+        drawSignalPipe(vw * 0.22, vh * 0.68, vw * 0.44, vh * 0.68, isDI ? '#ef4444' : '#22d3ee', isDI ? 'Tidak Ada ADH' : 'ADH via Darah', !isDI);
+
+        const boxX = vw * 0.45;
+        const boxY = vh * 0.14;
+        const boxW = vw * 0.50;
+        const boxH = vh * 0.74;
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.strokeStyle = hormoneActiveStep >= 2 ? '#06b6d4' : '#334155';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.roundRect(boxX, boxY, boxW, boxH, 16); ctx.fill(); ctx.stroke();
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 10.5px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('DINDING SEL DUKTUS KOLEKTIVUS & AQUAPORIN-2', boxX + boxW / 2, boxY + 20);
+
+        const col1 = boxX + boxW * 0.22;
+        const col2 = boxX + boxW * 0.52;
+        const col3 = boxX + boxW * 0.82;
+
+        ctx.fillStyle = 'rgba(234, 179, 8, 0.16)';
+        ctx.fillRect(boxX + 10, boxY + 34, boxW * 0.30, boxH - 46);
+        ctx.fillStyle = '#fde047'; ctx.font = 'bold 10px Inter, sans-serif';
+        ctx.fillText('Lumen Urin', col1, boxY + 48);
+
+        ctx.fillStyle = 'rgba(51, 65, 85, 0.55)';
+        ctx.fillRect(boxX + 10 + boxW * 0.30, boxY + 34, boxW * 0.34, boxH - 46);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillText('Sel Epitel', col2, boxY + 48);
+
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.18)';
+        ctx.fillRect(boxX + 10 + boxW * 0.64, boxY + 34, boxW * 0.31, boxH - 46);
+        ctx.fillStyle = '#fca5a5';
+        ctx.fillText('Kapiler Darah', col3, boxY + 48);
+
+        const memX = boxX + 10 + boxW * 0.30;
+        for (let i = 0; i < 3; i++) {
+          const cy = boxY + 95 + i * 68;
+          ctx.fillStyle = aqpOpen ? '#06b6d4' : '#64748b';
+          ctx.beginPath();
+          ctx.roundRect(memX - 11, cy - 14, 22, 10, 4);
+          ctx.roundRect(memX - 11, cy + 4, 22, 10, 4);
+          ctx.fill();
+
+          if (aqpOpen) {
+            const wx = col1 + t * (col3 - col1);
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath(); ctx.arc(wx, cy, 5, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#bae6fd'; ctx.font = '9px JetBrains Mono, monospace';
+            ctx.fillText('H₂O', wx, cy - 9);
+          } else {
+            ctx.fillStyle = '#ef4444';
+            ctx.fillRect(memX - 3, cy - 4, 6, 8);
+          }
+        }
+
+        if (isDM) {
+          for (let g = 0; g < 4; g++) {
+            const gy = boxY + 65 + ((t + g * 0.25) % 1) * (boxH - 85);
+            ctx.fillStyle = '#34d399';
+            ctx.beginPath(); ctx.arc(col1, gy, 5.5, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.fillStyle = '#6ee7b7'; ctx.font = 'bold 10px Inter, sans-serif';
+          ctx.fillText('Glukosuria (> Tm)', col1, boxY + boxH - 18);
+        }
+
+        if (!isDI && !isDM) {
+          ctx.strokeStyle = '#34d399'; ctx.setLineDash([5, 4]); ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(col3, boxY + 34);
+          ctx.lineTo(col3, vh * 0.07);
+          ctx.lineTo(vw * 0.16, vh * 0.07);
+          ctx.lineTo(vw * 0.16, vh * 0.28 - 38);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = '#34d399'; ctx.font = 'bold 10px JetBrains Mono, monospace';
+          ctx.fillText('Umpan Balik Negatif: Osmolaritas Normal (300 mOsm/L)', vw * 0.52, vh * 0.045);
+        }
+      } else if (hormoneMode === 'raas') {
+        const n1 = [vw * 0.16, vh * 0.28];
+        const n2 = [vw * 0.48, vh * 0.24];
+        const n3 = [vw * 0.82, vh * 0.28];
+        const n4 = [vw * 0.74, vh * 0.72];
+        const n5 = [vw * 0.26, vh * 0.72];
+
+        drawSignalPipe(n1[0], n1[1], n2[0], n2[1], '#ef4444', 'Enzim Renin', hormoneActiveStep === 0 || hormoneActiveStep === 1);
+        drawSignalPipe(n2[0], n2[1], n3[0], n3[1], '#f59e0b', 'Angiotensin I', hormoneActiveStep === 1 || hormoneActiveStep === 2);
+        drawSignalPipe(n3[0], n3[1], n4[0], n4[1], '#fb7185', 'Angiotensin II (ACE)', hormoneActiveStep === 2 || hormoneActiveStep === 3);
+        drawSignalPipe(n4[0], n4[1], n5[0], n5[1], '#facc15', 'Hormon Aldosteron', hormoneActiveStep === 3 || hormoneActiveStep === 4);
+
+        drawOrganNode(n1[0], n1[1], 30, 'JGA Ginjal', 'Tekanan Darah ↓', '#ef4444', '1', hormoneActiveStep === 0);
+        drawOrganNode(n2[0], n2[1], 30, 'Hati (Liver)', 'Angiotensinogen', '#f59e0b', '2', hormoneActiveStep === 1);
+        drawOrganNode(n3[0], n3[1], 30, 'Kapiler Paru', 'Enzim ACE', '#38bdf8', '3', hormoneActiveStep === 2);
+        drawOrganNode(n4[0], n4[1], 30, 'Korteks Adrenal', 'Sekresi Aldosteron', '#eab308', '4', hormoneActiveStep === 3);
+        drawOrganNode(n5[0], n5[1], 32, 'TKD & Kolektivus', 'Reabsorpsi Na⁺ + H₂O', '#34d399', '5', hormoneActiveStep === 4);
+      } else if (hormoneMode === 'anp') {
+        const a1 = [vw * 0.20, vh * 0.30];
+        const a2 = [vw * 0.52, vh * 0.28];
+        const a3 = [vw * 0.78, vh * 0.65];
+        const a4 = [vw * 0.26, vh * 0.68];
+
+        drawSignalPipe(a1[0], a1[1], a2[0], a2[1], '#34d399', 'Hormon ANP', hormoneActiveStep <= 1);
+        drawSignalPipe(a2[0], a2[1], a3[0], a3[1], '#38bdf8', 'Dilatasi Aferen & Blok Aldo', hormoneActiveStep === 2);
+        drawSignalPipe(a3[0], a3[1], a4[0], a4[1], '#facc15', 'Ekskresi Na⁺ & H₂O ↑', hormoneActiveStep === 3);
+
+        drawOrganNode(a1[0], a1[1], 34, 'Atrium Jantung', 'Meregang (Volume ↑)', '#f43f5e', '1', hormoneActiveStep === 0);
+        drawOrganNode(a2[0], a2[1], 32, 'Sirkulasi ANP', 'Antagonis RAAS', '#10b981', '2', hormoneActiveStep === 1);
+        drawOrganNode(a3[0], a3[1], 32, 'Glomerulus & JGA', 'LFG ↑ • Renin ↓', '#38bdf8', '3', hormoneActiveStep === 2);
+        drawOrganNode(a4[0], a4[1], 32, 'Duktus Kolektivus', 'Tekanan Darah Turun', '#facc15', '4', hormoneActiveStep === 3);
+      }
+
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // 7. MODUL 5: KOMPARASI HEWAN — 2D HIPERREALISTIS
+    // =========================================================================
+    let currentCompOrganism = 'planaria';
+
+    const COMP_ANIMALS = {
+      planaria: {
+        tag: 'Invertebrata • Platyhelminthes (Cacing Pipih)',
+        title: 'Protonefridia & Sel Api (Flame Cells)',
+        desc: 'Cacing pipih Planaria memiliki jaringan tubulus bercabang tanpa bukaan internal. Ujung buntu tubulus membentuk sel api (flame cell) berisi berkas silia yang bergetar seperti nyala api, menyedot cairan interstisial dan mendorong kelebihan air keluar melalui nefridiofor.',
+        highlights: [
+          '• <strong>Fungsi Utama:</strong> Osmoregulasi membuang kelebihan air di habitat air tawar.',
+          '• <strong>Silia Sel Api:</strong> Getaran silia menciptakan tekanan negatif yang menyaring cairan interstisial.',
+          '• <strong>Ekskresi Amonia:</strong> Limbah NH₃ berdifusi langsung melalui permukaan tubuh.'
+        ]
+      },
+      earthworm: {
+        tag: 'Invertebrata • Annelida (Cacing Tanah)',
+        title: 'Metanefridia pada Tiga Segmen Cacing Tanah',
+        desc: 'Setiap segmen cacing tanah memiliki sepasang metanefridia yang terbuka di kedua ujungnya. Corong bersilia (nefrostom) menyapu cairan dari rongga selom; saat mengalir di tubulus berliku, glukosa, garam, dan air direabsorpsi oleh jaring kapiler darah merah-biru, lalu urin encer keluar lewat nefridiofor.',
+        highlights: [
+          '• <strong>Corong Bersilia (Nefrostom):</strong> Mengumpulkan cairan selom melintasi sekat antar-segmen (septum).',
+          '• <strong>Reabsorpsi Kapiler:</strong> Jaring kapiler menyelubungi tubulus untuk menyelamatkan nutrien & ion penting.',
+          '• <strong>Urin Hipotonik:</strong> Mengekskresikan urin encer volume besar untuk mengimbangi osmosis air lewat kulit.'
+        ]
+      },
+      insect: {
+        tag: 'Invertebrata • Arthropoda Darat (Belalang)',
+        title: 'Tubulus Malpighi & Konservasi Air Serangga',
+        desc: 'Ratusan tubulus Malpighi ramping berujung buntu menjulur ke dalam hemokoel (rongga darah) dan bermuara di perbatasan usus tengah (midgut) dan usus belakang (hindgut). Sel tubulus memompa aktif asam urat dan ion K⁺ dari hemolimfa diikuti air, lalu epitel rektum menyerap kembali air dan ion sehingga asam urat dibuang sebagai pasta kering.',
+        highlights: [
+          '• <strong>Transpor Aktif di Tubulus:</strong> Asam urat, K⁺, dan Na⁺ dipompa dari hemolimfa ke lumen tubulus.',
+          '• <strong>Reabsorpsi Rektum:</strong> Hampir seluruh air diserap kembali di rektum untuk mencegah dehidrasi di darat.',
+          '• <strong>Limbah Hemat Air:</strong> Asam urat diekskresikan bersama feses dalam bentuk kristal semi-padat.'
+        ]
+      },
+      freshfish: {
+        tag: 'Vertebrata • Osteichthyes Air Tawar (Hipotonik)',
+        title: 'Osmoregulasi Ikan Air Tawar',
+        desc: 'Cairan tubuh ikan air tawar lebih pekat (hipertonik) dibandingkan air tawar di sekitarnya sehingga air terus masuk secara osmosis melalui insang dan permukaan tubuh, sementara garam berdifusi keluar.',
+        highlights: [
+          '• <strong>Perilaku Minum:</strong> Tidak meminum air tawar.',
+          '• <strong>Transpor Aktif Insang:</strong> Sel klorida khusus pada insang memompa aktif ion Na⁺ dan Cl⁻ dari air masuk ke darah.',
+          '• <strong>Ginjal Glomerulus Besar:</strong> Menyaring darah berkecepatan tinggi menghasilkan urin hipotonik (encer) volume besar.'
+        ]
+      },
+      marinefish: {
+        tag: 'Vertebrata • Osteichthyes Laut (Hipertonik)',
+        title: 'Osmoregulasi Ikan Laut Bertulang Sejati',
+        desc: 'Cairan tubuh ikan laut bertulang sejati lebih encer (hipoosmotik) dibandingkan air laut sehingga tubuhnya terus kehilangan air secara osmosis dan kemasukan garam berlebih.',
+        highlights: [
+          '• <strong>Perilaku Minum:</strong> Aktif meminum air laut dalam jumlah besar untuk mengganti air yang hilang.',
+          '• <strong>Ekskresi Garam Insang:</strong> Sel khusus pada insang memompa aktif kelebihan NaCl keluar ke air laut.',
+          '• <strong>Ginjal Glomerulus Kecil/Absen:</strong> Menghasilkan sangat sedikit urin isotonik untuk menghemat air.'
+        ]
+      },
+      shark: {
+        tag: 'Vertebrata • Chondrichthyes (Hiu & Pari)',
+        title: 'Osmoregulasi Hiu (Retensi Urea & Kelenjar Rektal)',
+        desc: 'Hiu menumpuk dan menoleransi konsentrasi tinggi urea serta TMAO di dalam darah dan jaringannya sehingga cairan tubuhnya sedikit hipertonik terhadap air laut.',
+        highlights: [
+          '• <strong>Keseimbangan Osmotik:</strong> Air masuk perlahan melalui osmosis lewat insang tanpa perlu meminum air laut.',
+          '• <strong>Ginjal Reabsorpsi Urea:</strong> Glomerulus besar menyaring darah, namun tubulus menyerap kembali urea dan membuang urin hipotonik.',
+          '• <strong>Kelenjar Rektal (Rectal Gland):</strong> Organ khusus di dekat kloaka yang mensekresikan kelebihan garam NaCl.'
+        ]
+      },
+      mammal: {
+        tag: 'Vertebrata • Mamalia Darat & Limbah Nitrogen',
+        title: 'Homeostasis Mamalia Darat (Hati, Ginjal, Paru, Kulit)',
+        desc: 'Vertebrata darat endotermik memiliki laju metabolisme tinggi sehingga menghasilkan limbah nitrogen dan panas dalam jumlah besar. Hati mengubah amonia toksik menjadi urea melalui siklus urea, lalu ginjal memekatkan urin menjadi hipertonik untuk menghemat air.',
+        highlights: [
+          '• <strong>Hati (Siklus Urea):</strong> Mengubah amonia (NH₃) hasil deaminasi asam amino menjadi urea yang aman.',
+          '• <strong>Ginjal Hipertonik:</strong> Menghasilkan urin pekat (hingga 1200 mOsm/L) untuk konservasi air maksimal.',
+          '• <strong>Paru-paru & Kulit:</strong> Paru membuang CO₂ dan uap air; kelenjar keringat membuang 5–10% limbah metabolik serta mengatur suhu.'
+        ]
+      }
+    };
+
+    function selectCompOrganism(org) {
+      currentCompOrganism = org;
+      const isVert = ['freshfish', 'marinefish', 'shark', 'mammal'].includes(org);
+      document.querySelectorAll('.left-org-btn').forEach(b => {
+        const btnId = b.id.replace('left-org-', '');
+        const btnIsVert = ['freshfish', 'marinefish', 'shark', 'mammal'].includes(btnId);
+        if (btnId === org) {
+          b.className = isVert
+            ? 'left-org-btn text-left px-2.5 py-1.5 rounded bg-gradient-to-r from-cyan-500 to-blue-600 text-white border border-cyan-300/50 text-[11px] font-bold shadow transition'
+            : 'left-org-btn text-left px-2.5 py-1.5 rounded bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white border border-fuchsia-300/50 text-[11px] font-bold shadow transition';
+        } else {
+          b.className = btnIsVert
+            ? 'left-org-btn text-left px-2.5 py-1.5 rounded bg-slate-900 hover:bg-cyan-600 text-slate-200 hover:text-white border border-slate-800 text-[11px] font-semibold transition'
+            : 'left-org-btn text-left px-2.5 py-1.5 rounded bg-slate-900 hover:bg-fuchsia-600 text-slate-200 hover:text-white border border-slate-800 text-[11px] font-semibold transition';
+        }
+      });
+      const d = COMP_ANIMALS[org];
+      document.getElementById('comp-subcat-tag').textContent = d.tag;
+      document.getElementById('comp-org-title').textContent = d.title;
+      document.getElementById('comp-org-desc').textContent = d.desc;
+      document.getElementById('comp-org-highlights').innerHTML = d.highlights.map(h => `<div>${h}</div>`).join('');
+    }
+
+    function renderComparativeCanvas(time) {
+      const canvas = document.getElementById('comparative-canvas');
+      if (!canvas || currentTab !== 5) return;
+      const ctx = canvas.getContext('2d');
+      const dpr = window.devicePixelRatio || 1;
+      const vw = canvas.width / dpr;
+      const vh = canvas.height / dpr;
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, vw, vh);
+
+      const t = (time * 0.001 * simSpeed) % 1;
+      const pulse = Math.sin(time * 0.006 * simSpeed);
+
+      const isAquatic = ['freshfish', 'marinefish', 'shark'].includes(currentCompOrganism);
+      const bg = ctx.createRadialGradient(vw * 0.5, vh * 0.45, 30, vw * 0.5, vh * 0.5, vw * 0.72);
+      if (isAquatic) {
+        bg.addColorStop(0, currentCompOrganism === 'freshfish' ? '#0d333b' : '#0b2545');
+        bg.addColorStop(1, '#040914');
+      } else {
+        bg.addColorStop(0, '#1e1530');
+        bg.addColorStop(1, '#060a13');
+      }
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, vw, vh);
+
+      if (isAquatic) {
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+        ctx.lineWidth = 1.5;
+        for (let w = 0; w < 4; w++) {
+          const wy = vh * (0.14 + w * 0.22);
+          ctx.beginPath();
+          for (let x = 0; x <= vw; x += 24) {
+            const y = wy + Math.sin(x * 0.02 + time * 0.002 + w) * 6;
+            if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+      }
+
+      if (currentCompOrganism === 'planaria') {
+        const px = vw * 0.27;
+        const py = vh * 0.52;
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(168, 85, 247, 0.35)';
+        ctx.shadowBlur = 24;
+        const bodyGrad = ctx.createLinearGradient(px - 60, py - 150, px + 60, py + 150);
+        bodyGrad.addColorStop(0, '#d97706');
+        bodyGrad.addColorStop(0.5, '#92400e');
+        bodyGrad.addColorStop(1, '#78350f');
+        ctx.fillStyle = bodyGrad;
+        ctx.beginPath();
+        ctx.moveTo(px, py - 155);
+        ctx.lineTo(px + 68, py - 95);
+        ctx.quadraticCurveTo(px + 52, py + 40, px, py + 165);
+        ctx.quadraticCurveTo(px - 52, py + 40, px - 68, py - 95);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        ctx.fillStyle = '#fef3c7';
+        ctx.beginPath(); ctx.arc(px - 18, py - 102, 9, 0, Math.PI * 2); ctx.arc(px + 18, py - 102, 9, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath(); ctx.arc(px - 16, py - 102, 4.5, 0, Math.PI * 2); ctx.arc(px + 16, py - 102, 4.5, 0, Math.PI * 2); ctx.fill();
+
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 3.5;
+        [-1, 1].forEach(side => {
+          ctx.beginPath();
+          ctx.moveTo(px + side * 22, py - 70);
+          ctx.lineTo(px + side * 28, py + 115);
+          ctx.stroke();
+          for (let b = -40; b <= 90; b += 32) {
+            ctx.beginPath();
+            ctx.moveTo(px + side * 25, py + b);
+            ctx.lineTo(px + side * 44, py + b - 14);
+            ctx.stroke();
+          }
+        });
+
+        const zx = vw * 0.72;
+        const zy = vh * 0.48;
+        ctx.strokeStyle = 'rgba(192, 132, 252, 0.35)';
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(px + 44, py - 14); ctx.lineTo(zx - 65, zy - 75); ctx.stroke();
+        ctx.setLineDash([]);
+
+        const cellGrad = ctx.createRadialGradient(zx, zy - 65, 10, zx, zy - 65, 65);
+        cellGrad.addColorStop(0, '#f3e8ff');
+        cellGrad.addColorStop(0.6, '#9333ea');
+        cellGrad.addColorStop(1, '#581c87');
+        ctx.fillStyle = cellGrad;
+        ctx.beginPath();
+        ctx.arc(zx, zy - 65, 58, Math.PI * 0.85, Math.PI * 0.15, false);
+        ctx.lineTo(zx + 24, zy + 115);
+        ctx.lineTo(zx - 24, zy + 115);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#3b0764';
+        ctx.beginPath(); ctx.ellipse(zx - 18, zy - 86, 15, 10, -0.3, 0, Math.PI * 2); ctx.fill();
+
+        for (let s = -4; s <= 4; s++) {
+          ctx.strokeStyle = s % 2 === 0 ? '#fde047' : '#fb923c';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(zx + s * 4, zy - 64);
+          const w1 = Math.sin(time * 0.016 * simSpeed + s * 0.5) * 14;
+          const w2 = Math.cos(time * 0.016 * simSpeed + s * 0.5) * 12;
+          ctx.bezierCurveTo(zx + s * 5 + w1, zy - 30, zx + s * 4 - w2, zy + 5, zx + s * 2 + w1 * 0.5, zy + 36);
+          ctx.stroke();
+        }
+
+        for (let p = 0; p < 5; p++) {
+          const pt = (t + p * 0.2) % 1;
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath(); ctx.arc(zx, zy - 20 + pt * 135, 4.5, 0, Math.PI * 2); ctx.fill();
+        }
+
+        drawCalloutLabel(ctx, px - 26, py + 15, vw * 0.14, vh * 0.20, 'Protonefridia', 'Tubulus Bercabang', '#c084fc', vw, vh);
+        drawCalloutLabel(ctx, zx - 18, zy - 86, vw * 0.55, vh * 0.14, 'Sel Api & Nukleus', 'Ujung Buntu Tertutup', '#e879f9', vw, vh);
+        drawCalloutLabel(ctx, zx + 8, zy - 15, vw * 0.85, vh * 0.26, 'Berkas Silia ("Api")', 'Mendorong Cairan', '#facc15', vw, vh);
+        drawCalloutLabel(ctx, zx - 42, zy - 10, vw * 0.53, vh * 0.54, 'Cairan Interstisial', 'Masuk Lewat Celah Sel', '#38bdf8', vw, vh);
+        drawCalloutLabel(ctx, zx, zy + 115, vw * 0.83, vh * 0.82, 'Nefridiofor', 'Ekskresi Kelebihan Air', '#34d399', vw, vh);
+
+      } else if (currentCompOrganism === 'earthworm') {
+        const cy = vh * 0.54;
+        const segW = vw * 0.21;
+        const startX = vw * 0.21;
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.roundRect(vw * 0.06, 10, vw * 0.88, 28, 14); ctx.fill(); ctx.stroke();
+        ctx.font = 'bold 10.5px JetBrains Mono, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#f472b6';
+        ctx.fillText('◀ ANTERIOR: Kepala & Mulut', vw * 0.26, 28);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText('|', vw * 0.50, 28);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText('POSTERIOR: Ekor & Anus ▶', vw * 0.74, 28);
+
+        const headGrad = ctx.createLinearGradient(vw * 0.05, cy - 85, startX, cy + 85);
+        headGrad.addColorStop(0, '#be185d');
+        headGrad.addColorStop(0.5, '#9a3412');
+        headGrad.addColorStop(1, '#7c2d12');
+        ctx.fillStyle = headGrad;
+        ctx.beginPath();
+        ctx.moveTo(startX + 6, cy - 95);
+        ctx.bezierCurveTo(vw * 0.11, cy - 88, vw * 0.05, cy - 35, vw * 0.04, cy - 6);
+        ctx.quadraticCurveTo(vw * 0.06, cy + 6, vw * 0.08, cy + 12);
+        ctx.bezierCurveTo(vw * 0.07, cy + 52, vw * 0.12, cy + 88, startX + 6, cy + 95);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#fdba74'; ctx.lineWidth = 2; ctx.stroke();
+
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath(); ctx.arc(vw * 0.045, cy - 4, 4.5, 0, Math.PI * 2); ctx.fill();
+
+        ctx.fillStyle = 'rgba(244, 114, 182, 0.38)';
+        ctx.beginPath(); ctx.roundRect(vw * 0.145, cy - 94, 24, 188, 10); ctx.fill();
+
+        for (let s = 0; s < 3; s++) {
+          const sx = startX + s * segW;
+          const segGrad = ctx.createLinearGradient(0, cy - 105, 0, cy + 105);
+          segGrad.addColorStop(0, '#7c2d12');
+          segGrad.addColorStop(0.2, '#b45309');
+          segGrad.addColorStop(0.5, '#451a03');
+          segGrad.addColorStop(0.8, '#b45309');
+          segGrad.addColorStop(1, '#7c2d12');
+          ctx.fillStyle = segGrad;
+          ctx.beginPath();
+          ctx.roundRect(sx, cy - 102, segW - 3, 204, 22);
+          ctx.fill();
+          ctx.strokeStyle = '#fdba74';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+
+        const tailStartX = startX + segW * 3 - 4;
+        const tailGrad = ctx.createLinearGradient(tailStartX, cy, vw * 0.96, cy);
+        tailGrad.addColorStop(0, '#7c2d12');
+        tailGrad.addColorStop(1, '#431407');
+        ctx.fillStyle = tailGrad;
+        ctx.beginPath();
+        ctx.moveTo(tailStartX, cy - 95);
+        ctx.bezierCurveTo(vw * 0.91, cy - 82, vw * 0.95, cy - 40, vw * 0.95, cy);
+        ctx.bezierCurveTo(vw * 0.95, cy + 40, vw * 0.91, cy + 82, tailStartX, cy + 95);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#fdba74'; ctx.lineWidth = 2; ctx.stroke();
+
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath(); ctx.arc(vw * 0.95, cy - 46, 5, 0, Math.PI * 2); ctx.fill();
+
+        ctx.fillStyle = '#9a3412';
+        ctx.fillRect(vw * 0.08, cy - 62, vw * 0.86, 32);
+
+        const septumX = startX + segW;
+        ctx.fillStyle = '#fde68a';
+        ctx.fillRect(septumX - 5, cy - 98, 10, 196);
+
+        ctx.fillStyle = '#f472b6';
+        ctx.beginPath();
+        ctx.moveTo(septumX - 36, cy + 5);
+        ctx.lineTo(septumX - 6, cy + 18);
+        ctx.lineTo(septumX - 6, cy + 32);
+        ctx.lineTo(septumX - 36, cy + 45);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2;
+        for (let c = -2; c <= 2; c++) {
+          const wave = Math.sin(time * 0.015 * simSpeed + c) * 6;
+          ctx.beginPath();
+          ctx.moveTo(septumX - 36, cy + 25 + c * 6);
+          ctx.lineTo(septumX - 50, cy + 25 + c * 7 + wave);
+          ctx.stroke();
+        }
+
+        const tubPts = [
+          [septumX + 5, cy + 25],
+          [septumX + segW * 0.35, cy + 25],
+          [septumX + segW * 0.45, cy - 15],
+          [septumX + segW * 0.65, cy + 52],
+          [septumX + segW * 0.82, cy - 5],
+          [septumX + segW * 0.88, cy + 100]
+        ];
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.strokeStyle = '#f9a8d4'; ctx.lineWidth = 10;
+        ctx.beginPath(); ctx.moveTo(tubPts[0][0], tubPts[0][1]);
+        for (let i = 1; i < tubPts.length; i++) ctx.lineTo(tubPts[i][0], tubPts[i][1]);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(239, 68, 68, ${0.75 + pulse * 0.2})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(septumX + segW * 0.3, cy + 45);
+        ctx.bezierCurveTo(septumX + segW * 0.5, cy - 28, septumX + segW * 0.7, cy + 72, septumX + segW * 0.95, cy + 10);
+        ctx.stroke();
+
+        const pt = t;
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath(); ctx.arc(septumX - 28 + pt * (segW * 0.9), cy + 25 + Math.sin(pt * Math.PI * 3) * 16, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#34d399';
+        ctx.beginPath(); ctx.arc(septumX + segW * 0.55, cy + 20 - pt * 32, 4, 0, Math.PI * 2); ctx.fill();
+
+        drawCalloutLabel(ctx, vw * 0.06, cy - 4, vw * 0.14, vh * 0.20, 'Kepala (Prostomium)', 'Mulut & Otak', '#f472b6', vw, vh);
+        drawCalloutLabel(ctx, septumX - 24, cy + 20, vw * 0.28, vh * 0.87, 'Nefrostom Bersilia', 'Menyapu Cairan Selom', '#f472b6', vw, vh);
+        drawCalloutLabel(ctx, septumX, cy - 82, vw * 0.44, vh * 0.18, 'Septum Segmen', 'Sekat Selom', '#fde047', vw, vh);
+        drawCalloutLabel(ctx, septumX + segW * 0.62, cy + 25, vw * 0.74, vh * 0.19, 'Kapiler Darah', 'Reabsorpsi Nutrien', '#ef4444', vw, vh);
+        drawCalloutLabel(ctx, septumX + segW * 0.88, cy + 100, vw * 0.67, vh * 0.87, 'Nefridiofor', 'Ekskresi Urin Encer', '#38bdf8', vw, vh);
+        drawCalloutLabel(ctx, vw * 0.94, cy, vw * 0.87, vh * 0.75, 'Ekor (Posterior)', 'Ujung Anus', '#94a3b8', vw, vh);
+
+      } else if (currentCompOrganism === 'insect') {
+        const cy = vh * 0.56;
+        const sc = Math.min(vw / 820, vh / 490);
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.strokeStyle = 'rgba(132, 204, 22, 0.55)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.roundRect(vw * 0.06, 10, vw * 0.88, 28, 14); ctx.fill(); ctx.stroke();
+        ctx.font = 'bold 10.5px JetBrains Mono, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#a3e635';
+        ctx.fillText('◀ ANTERIOR: Kepala & Antena', vw * 0.26, 28);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText('|', vw * 0.50, 28);
+        ctx.fillStyle = '#facc15';
+        ctx.fillText('POSTERIOR: Abdomen & Anus ▶', vw * 0.74, 28);
+
+        ctx.save();
+        ctx.translate(vw * 0.50, cy);
+        ctx.scale(sc, sc);
+
+        const headX = -255;
+        const headGrad = ctx.createRadialGradient(headX - 4, -8, 6, headX, 2, 36);
+        headGrad.addColorStop(0, '#84cc16');
+        headGrad.addColorStop(1, '#365314');
+        ctx.fillStyle = headGrad;
+        ctx.beginPath();
+        ctx.ellipse(headX, 2, 24, 34, -0.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#bef264'; ctx.lineWidth = 2; ctx.stroke();
+
+        ctx.fillStyle = '#78350f';
+        ctx.beginPath(); ctx.ellipse(headX - 6, -9, 9, 13, -0.18, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath(); ctx.arc(headX - 9, -13, 3, 0, Math.PI * 2); ctx.fill();
+
+        ctx.strokeStyle = '#a3e635'; ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(headX - 10, 32); ctx.lineTo(headX - 16, 44);
+        ctx.moveTo(headX - 3, 34); ctx.lineTo(headX - 6, 45);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#bef264'; ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(headX - 14, -26);
+        ctx.quadraticCurveTo(headX - 48, -68, headX - 78, -56);
+        ctx.moveTo(headX - 8, -29);
+        ctx.quadraticCurveTo(headX - 36, -78, headX - 66, -72);
+        ctx.stroke();
+
+        const thorGrad = ctx.createLinearGradient(-230, -48, -115, 48);
+        thorGrad.addColorStop(0, '#4d7c0f');
+        thorGrad.addColorStop(1, '#365314');
+        ctx.fillStyle = thorGrad;
+        ctx.beginPath();
+        ctx.moveTo(-232, -32);
+        ctx.quadraticCurveTo(-185, -48, -120, -40);
+        ctx.lineTo(-120, 38);
+        ctx.quadraticCurveTo(-185, 44, -232, 30);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#84cc16'; ctx.lineWidth = 2; ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(190, 242, 100, 0.35)'; ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(-194, -40); ctx.lineTo(-194, 38);
+        ctx.moveTo(-156, -42); ctx.lineTo(-156, 39);
+        ctx.stroke();
+
+        const abdGrad = ctx.createLinearGradient(-120, -48, 285, 48);
+        abdGrad.addColorStop(0, '#274208');
+        abdGrad.addColorStop(0.55, '#1a2e05');
+        abdGrad.addColorStop(1, '#2f4f0a');
+        ctx.fillStyle = abdGrad;
+        ctx.beginPath();
+        ctx.moveTo(-120, -40);
+        ctx.bezierCurveTo(-15, -46, 135, -36, 265, -10);
+        ctx.quadraticCurveTo(286, -2, 286, 2);
+        ctx.quadraticCurveTo(286, 6, 265, 14);
+        ctx.bezierCurveTo(135, 38, -15, 46, -120, 38);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#84cc16'; ctx.lineWidth = 2.2; ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(163, 230, 53, 0.22)'; ctx.lineWidth = 1.2;
+        for (let sx = -75; sx <= 225; sx += 38) {
+          const halfH = 39 * (1 - Math.max(0, (sx + 120) / 430) * 0.68);
+          ctx.beginPath(); ctx.moveTo(sx, -halfH); ctx.lineTo(sx, halfH); ctx.stroke();
+        }
+
+        ctx.strokeStyle = '#d97706'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(headX + 10, 6); ctx.lineTo(-188, 2); ctx.stroke();
+
+        ctx.fillStyle = '#c2410c';
+        ctx.beginPath(); ctx.ellipse(-155, 0, 34, 14, 0, 0, Math.PI * 2); ctx.fill();
+
+        const midGrad = ctx.createLinearGradient(-118, -16, 45, 16);
+        midGrad.addColorStop(0, '#ea580c');
+        midGrad.addColorStop(1, '#b45309');
+        ctx.fillStyle = midGrad;
+        ctx.beginPath();
+        ctx.roundRect(-118, -15, 152, 30, 12);
+        ctx.fill();
+
+        ctx.fillStyle = '#92400e';
+        ctx.fillRect(34, -8, 125, 16);
+
+        const rectX = 185;
+        ctx.fillStyle = '#78350f';
+        ctx.beginPath(); ctx.ellipse(rectX, 0, 26, 13, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.6; ctx.stroke();
+
+        ctx.strokeStyle = '#92400e'; ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.moveTo(rectX + 25, 0); ctx.lineTo(278, 2); ctx.stroke();
+
+        const malpX = 34;
+        [-1, 1].forEach(dir => {
+          for (let k = -1; k <= 1; k++) {
+            ctx.strokeStyle = '#facc15';
+            ctx.lineWidth = 2.8;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(malpX + k * 4, dir * 8);
+            ctx.bezierCurveTo(malpX - 24 + k * 14, dir * 28, malpX + 42 + k * 18, dir * 32, malpX + 78 + k * 12, dir * 24);
+            ctx.stroke();
+          }
+        });
+
+        ctx.strokeStyle = '#65a30d'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(-210, 28); ctx.lineTo(-222, 66); ctx.lineTo(-234, 72); ctx.stroke();
+        ctx.lineWidth = 4.2;
+        ctx.beginPath(); ctx.moveTo(-172, 34); ctx.lineTo(-162, 68); ctx.lineTo(-148, 74); ctx.stroke();
+        ctx.strokeStyle = '#84cc16'; ctx.lineWidth = 8.5;
+        ctx.beginPath(); ctx.moveTo(-132, 26); ctx.lineTo(-68, -28); ctx.stroke();
+        ctx.strokeStyle = '#a3e635'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(-68, -28); ctx.lineTo(-24, 72); ctx.lineTo(-8, 76); ctx.stroke();
+
+        ctx.fillStyle = '#e879f9';
+        ctx.beginPath(); ctx.arc(malpX + 26, -34 + t * 24, 3.8, 0, Math.PI * 2); ctx.fill();
+
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath(); ctx.arc(rectX, 13 + t * 18, 3.8, 0, Math.PI * 2); ctx.fill();
+
+        ctx.fillStyle = '#fef9c3';
+        ctx.beginPath(); ctx.roundRect(284 + t * 22, -1, 10, 6, 3); ctx.fill();
+
+        ctx.restore();
+
+        const cx = vw * 0.50;
+        drawCalloutLabel(ctx, cx - 255 * sc, cy - 8 * sc, vw * 0.15, vh * 0.20, 'Kepala & Antena', 'Anterior', '#a3e635', vw, vh);
+        drawCalloutLabel(ctx, cx - 175 * sc, cy - 28 * sc, vw * 0.36, vh * 0.18, 'Toraks (3 Ruas)', 'Otot & Tembolok', '#84cc16', vw, vh);
+        drawCalloutLabel(ctx, cx - 42 * sc, cy, vw * 0.25, vh * 0.86, 'Usus Tengah (Midgut)', 'Pencernaan', '#f59e0b', vw, vh);
+        drawCalloutLabel(ctx, cx + 52 * sc, cy - 26 * sc, vw * 0.63, vh * 0.18, 'Tubulus Malpighi', 'Asam Urat & K⁺', '#facc15', vw, vh);
+        drawCalloutLabel(ctx, cx + 185 * sc, cy + 16 * sc, vw * 0.67, vh * 0.86, 'Epitel Rektum', 'Reabsorpsi H₂O', '#38bdf8', vw, vh);
+        drawCalloutLabel(ctx, cx + 282 * sc, cy + 2 * sc, vw * 0.86, vh * 0.26, 'Anus & Pasta Kristal', 'Ekskresi Hemat Air', '#fef08a', vw, vh);
+
+      } else if (currentCompOrganism === 'freshfish' || currentCompOrganism === 'marinefish' || currentCompOrganism === 'shark') {
+        const isFresh = currentCompOrganism === 'freshfish';
+        const isShark = currentCompOrganism === 'shark';
+        const cx = vw * 0.50;
+        const cy = vh * 0.50;
+        const swimY = cy + Math.sin(time * 0.004 * simSpeed) * 5;
+
+        ctx.save();
+        ctx.translate(cx, swimY);
+        ctx.shadowColor = 'rgba(0,0,0,0.65)';
+        ctx.shadowBlur = 24;
+
+        const fishGrad = ctx.createLinearGradient(0, -65, 0, 65);
+        if (isShark) {
+          fishGrad.addColorStop(0, '#334155'); fishGrad.addColorStop(0.55, '#64748b'); fishGrad.addColorStop(1, '#cbd5e1');
+        } else if (isFresh) {
+          fishGrad.addColorStop(0, '#065f46'); fishGrad.addColorStop(0.5, '#14b8a6'); fishGrad.addColorStop(1, '#ccfbf1');
+        } else {
+          fishGrad.addColorStop(0, '#1e3a8a'); fishGrad.addColorStop(0.5, '#0284c7'); fishGrad.addColorStop(1, '#e0f2fe');
+        }
+        ctx.fillStyle = fishGrad;
+
+        ctx.beginPath();
+        ctx.moveTo(-25, -45);
+        ctx.lineTo(10, isShark ? -95 : -80);
+        ctx.lineTo(45, -42);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(135, 0);
+        ctx.lineTo(190, isShark ? -62 : -48);
+        ctx.lineTo(175, 0);
+        ctx.lineTo(190, isShark ? 42 : 48);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 148, 52, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath(); ctx.arc(-105, -12, 8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(-107, -14, 2.5, 0, Math.PI * 2); ctx.fill();
+
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 4;
+        for (let g = 0; g < (isShark ? 4 : 1); g++) {
+          ctx.beginPath();
+          ctx.arc(-68 + g * 9, 4, 26, -0.45 * Math.PI, 0.45 * Math.PI);
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = '#fb7185';
+        ctx.beginPath();
+        ctx.roundRect(-15, -24, 95, 22, 11);
+        ctx.fill();
+
+        if (isShark) {
+          ctx.fillStyle = '#f59e0b';
+          ctx.beginPath(); ctx.arc(92, 24, 11, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+
+        if (isFresh) {
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath(); ctx.arc(cx, swimY - 105 + t * 52, 6, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fbbf24';
+          ctx.beginPath(); ctx.arc(cx - 58, swimY + 75 - t * 48, 5.5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#bae6fd';
+          ctx.beginPath(); ctx.arc(cx + 85 + t * 35, swimY + 32 + t * 55, 7, 0, Math.PI * 2); ctx.fill();
+
+          drawCalloutLabel(ctx, cx, swimY - 58, vw * 0.50, vh * 0.12, 'Air Masuk (Osmosis)', 'Lingkungan Hipotonik', '#38bdf8', vw, vh);
+          drawCalloutLabel(ctx, cx - 135, swimY + 8, vw * 0.17, vh * 0.34, 'Tidak Minum Air', 'Mulut Tertutup', '#94a3b8', vw, vh);
+          drawCalloutLabel(ctx, cx - 58, swimY + 25, vw * 0.23, vh * 0.84, 'Insang: Transpor Aktif NaCl', 'Pompa Garam Masuk', '#fbbf24', vw, vh);
+          drawCalloutLabel(ctx, cx + 95, swimY + 45, vw * 0.77, vh * 0.84, 'Ginjal Glomerulus Besar', 'Urin Hipotonik Banyak', '#bae6fd', vw, vh);
+        } else if (isShark) {
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath(); ctx.arc(cx - 55, swimY - 85 + t * 48, 5.5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fbbf24';
+          ctx.beginPath(); ctx.arc(cx + 92, swimY + 30 + t * 55, 5.5, 0, Math.PI * 2); ctx.fill();
+
+          drawCalloutLabel(ctx, cx + 25, swimY - 14, vw * 0.52, vh * 0.12, 'Retensi Urea & TMAO', 'Sedikit Hipertonik', '#c084fc', vw, vh);
+          drawCalloutLabel(ctx, cx - 55, swimY - 35, vw * 0.18, vh * 0.22, 'Air Masuk (Osmosis)', 'Lewat Insang', '#38bdf8', vw, vh);
+          drawCalloutLabel(ctx, cx + 92, swimY + 24, vw * 0.77, vh * 0.84, 'Kelenjar Rektal', 'Ekskresi Garam NaCl', '#fbbf24', vw, vh);
+          drawCalloutLabel(ctx, cx + 65, swimY + 28, vw * 0.24, vh * 0.84, 'Urin Hipotonik', 'Kelebihan Air Dibuang', '#bae6fd', vw, vh);
+        } else {
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath(); ctx.arc(cx, swimY - 52 - t * 52, 6, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(cx - 175 + t * 42, swimY + 5, 5.5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fbbf24';
+          ctx.beginPath(); ctx.arc(cx - 58, swimY + 25 + t * 52, 5.5, 0, Math.PI * 2); ctx.fill();
+
+          drawCalloutLabel(ctx, cx, swimY - 56, vw * 0.52, vh * 0.12, 'Air Hilang (Osmosis)', 'Laut Hipertonik', '#38bdf8', vw, vh);
+          drawCalloutLabel(ctx, cx - 142, swimY + 5, vw * 0.17, vh * 0.30, 'Aktif Minum Air Laut', 'Ganti Cairan Hilang', '#22d3ee', vw, vh);
+          drawCalloutLabel(ctx, cx - 58, swimY + 25, vw * 0.23, vh * 0.84, 'Insang: Ekskresi NaCl', 'Pompa Garam Keluar', '#fbbf24', vw, vh);
+          drawCalloutLabel(ctx, cx + 85, swimY + 22, vw * 0.77, vh * 0.84, 'Glomerulus Kecil/Absen', 'Urin Isotonik Sedikit', '#fde047', vw, vh);
+        }
+
+      } else if (currentCompOrganism === 'mammal') {
+        const cx = vw * 0.48;
+        const cy = vh * 0.42;
+        const sc = Math.min(vw / 820, vh / 490);
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(sc, sc);
+
+        const groundGrad = ctx.createRadialGradient(0, 128, 10, 0, 128, 220);
+        groundGrad.addColorStop(0, 'rgba(217, 119, 6, 0.28)');
+        groundGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = groundGrad;
+        ctx.beginPath();
+        ctx.ellipse(0, 128, 220, 22, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+        ctx.shadowBlur = 26;
+        ctx.shadowOffsetY = 14;
+
+        const furGrad = ctx.createLinearGradient(-160, -135, 160, 125);
+        furGrad.addColorStop(0, '#c27838');
+        furGrad.addColorStop(0.45, '#8c4a1c');
+        furGrad.addColorStop(1, '#4a220a');
+        ctx.fillStyle = furGrad;
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2;
+
+        ctx.beginPath();
+        ctx.moveTo(-135, -35);
+        ctx.bezierCurveTo(-155, -62, -105, -76, -55, -66);
+        ctx.bezierCurveTo(-5, -56, 35, -64, 72, -88);
+        ctx.bezierCurveTo(95, -112, 118, -142, 146, -145);
+        ctx.lineTo(154, -158);
+        ctx.lineTo(164, -140);
+        ctx.bezierCurveTo(185, -124, 198, -102, 192, -88);
+        ctx.bezierCurveTo(182, -78, 162, -82, 146, -78);
+        ctx.bezierCurveTo(132, -48, 125, -15, 115, 18);
+        ctx.lineTo(128, 115);
+        ctx.lineTo(112, 118);
+        ctx.lineTo(96, 34);
+        ctx.lineTo(84, 118);
+        ctx.lineTo(68, 118);
+        ctx.lineTo(76, 36);
+        ctx.bezierCurveTo(25, 48, -35, 46, -82, 34);
+        ctx.lineTo(-76, 118);
+        ctx.lineTo(-92, 118);
+        ctx.lineTo(-104, 42);
+        ctx.lineTo(-124, 118);
+        ctx.lineTo(-140, 116);
+        ctx.bezierCurveTo(-146, 62, -152, 12, -135, -35);
+        ctx.closePath();
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.stroke();
+
+        ctx.strokeStyle = '#451a03';
+        ctx.lineWidth = 9;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-145, -42);
+        ctx.bezierCurveTo(-182, -32, -192, 22, -176, 66);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(-8, -14, 108, 46, -0.05, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        ctx.strokeStyle = '#fbcfe8';
+        ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.moveTo(138, -88); ctx.lineTo(68, -28); ctx.stroke();
+
+        const lungGrad = ctx.createRadialGradient(58, -22, 4, 62, -18, 34);
+        lungGrad.addColorStop(0, '#fbcfe8');
+        lungGrad.addColorStop(1, '#db2777');
+        ctx.fillStyle = lungGrad;
+        ctx.beginPath();
+        ctx.ellipse(62, -18, 32, 22, -0.25, 0, Math.PI * 2);
+        ctx.fill();
+
+        const liverGrad = ctx.createLinearGradient(-22, -35, 32, 10);
+        liverGrad.addColorStop(0, '#dc2626');
+        liverGrad.addColorStop(1, '#7f1d1d');
+        ctx.fillStyle = liverGrad;
+        ctx.beginPath();
+        ctx.moveTo(-18, -18);
+        ctx.bezierCurveTo(-2, -36, 34, -26, 28, -4);
+        ctx.bezierCurveTo(22, 12, -12, 8, -18, -18);
+        ctx.fill();
+
+        ctx.strokeStyle = '#fdba74';
+        ctx.lineWidth = 7;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(8, 2);
+        ctx.bezierCurveTo(26, 16, -24, 24, 14, 28);
+        ctx.bezierCurveTo(-18, 34, -48, 22, -74, 14);
+        ctx.stroke();
+
+        const kidGrad = ctx.createRadialGradient(-68, -24, 3, -68, -24, 22);
+        kidGrad.addColorStop(0, '#fda4af');
+        kidGrad.addColorStop(1, '#9f1239');
+        ctx.fillStyle = kidGrad;
+        ctx.beginPath();
+        ctx.ellipse(-68, -24, 20, 13, 0.15, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-66, -12);
+        ctx.quadraticCurveTo(-64, 8, -82, 20);
+        ctx.stroke();
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath(); ctx.arc(-84, 22, 7, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        ctx.shadowColor = '#c084fc'; ctx.shadowBlur = 10;
+        ctx.fillStyle = '#e879f9';
+        ctx.beginPath(); ctx.arc(4 - t * 72, -14 - t * 10, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        ctx.shadowColor = '#facc15'; ctx.shadowBlur = 10;
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath(); ctx.arc(-86 - t * 12, 26 + t * 56, 5.2, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+
+        ctx.fillStyle = '#fb923c';
+        ctx.beginPath(); ctx.arc(4 - t * 88, 6 + Math.sin(t * Math.PI * 2) * 10, 4.2, 0, Math.PI * 2); ctx.fill();
+
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath(); ctx.arc(192 + t * 38, -94 - t * 24, 4.5, 0, Math.PI * 2); ctx.fill();
+
+        ctx.fillStyle = '#7dd3fc';
+        ctx.beginPath(); ctx.arc(-10, -68 - t * 34, 4, 0, Math.PI * 2); ctx.fill();
+
+        ctx.restore();
+
+        drawCalloutLabel(ctx, cx + 6 * sc, cy - 16 * sc, vw * 0.44, vh * 0.11, 'Hati (Siklus Urea)', 'NH₃ → Urea & Empedu', '#f87171', vw, vh);
+        drawCalloutLabel(ctx, cx - 68 * sc, cy - 24 * sc, vw * 0.18, vh * 0.16, 'Ginjal Hipertonik', '1200 mOsm/L', '#fb7185', vw, vh);
+        drawCalloutLabel(ctx, cx - 90 * sc, cy + 52 * sc, vw * 0.17, vh * 0.70, 'Urin Pekat & Feses', 'Urea & Empedu', '#facc15', vw, vh);
+        drawCalloutLabel(ctx, cx + 195 * sc, cy - 95 * sc, vw * 0.82, vh * 0.16, 'Paru-Paru', 'CO₂ & Uap Air', '#f472b6', vw, vh);
+        drawCalloutLabel(ctx, cx - 10 * sc, cy - 72 * sc, vw * 0.80, vh * 0.67, 'Kulit & Keringat', 'Termoregulasi', '#38bdf8', vw, vh);
+
+        const stripH = 50;
+        const stripY = vh - stripH - 8;
+        const padX = 12;
+        const gapX = 6;
+        const cardW = (vw - padX * 2 - gapX * 2) / 3;
+
+        const wasteCards = [
+          { title: '1. Amonia (NH₃)', sub: 'Ikan/Akuatik • Sangat Toksik', color: '#38bdf8', border: 'rgba(56, 189, 248, 0.45)' },
+          { title: '2. Urea', sub: 'Mamalia & Hiu • Siklus Urea', color: '#facc15', border: 'rgba(250, 204, 21, 0.45)' },
+          { title: '3. Asam Urat', sub: 'Burung/Reptil/Serangga • Hemat Air', color: '#34d399', border: 'rgba(52, 211, 153, 0.45)' }
+        ];
+
+        wasteCards.forEach((wc, idx) => {
+          const x0 = padX + idx * (cardW + gapX);
+          ctx.fillStyle = 'rgba(8, 14, 28, 0.92)';
+          ctx.strokeStyle = wc.border;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.roundRect(x0, stripY, cardW, stripH, 10);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.textAlign = 'center';
+          ctx.fillStyle = wc.color;
+          ctx.font = 'bold 10px Inter, sans-serif';
+          ctx.fillText(wc.title, x0 + cardW / 2, stripY + 18, cardW - 10);
+
+          ctx.fillStyle = '#cbd5e1';
+          ctx.font = '9px JetBrains Mono, monospace';
+          ctx.fillText(wc.sub, x0 + cardW / 2, stripY + 35, cardW - 10);
+        });
+      }
+
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // 8. RESIZE HANDLER & LOOP ANIMASI UTAMA (60 FPS)
+    // =========================================================================
+    function resizeCanvasElement(canvas) {
+      if (!canvas || canvas.classList.contains('hidden')) return;
+      const parent = canvas.parentElement;
+      if (!parent) return;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = parent.getBoundingClientRect();
+      const w = Math.max(300, Math.floor(rect.width || parent.clientWidth || 720));
+      const h = Math.max(260, Math.floor(rect.height || parent.clientHeight || 480));
+      const targetW = Math.floor(w * dpr);
+      const targetH = Math.floor(h * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+    }
+
+    function handleResizeAll() {
+      const kCont = document.getElementById('kidney-3d-container');
+      if (kCont && kidneyRenderer && kidneyCamera && !kCont.classList.contains('hidden')) {
+        const w = kCont.clientWidth; const h = kCont.clientHeight;
+        if (w > 0 && h > 0) { kidneyCamera.aspect = w / h; kidneyCamera.updateProjectionMatrix(); kidneyRenderer.setSize(w, h); }
+      }
+      const nCont = document.getElementById('nephron-3d-container');
+      if (nCont && nephronRenderer && nephronCamera && !nCont.classList.contains('hidden')) {
+        const w = nCont.clientWidth; const h = nCont.clientHeight;
+        if (w > 0 && h > 0) { nephronCamera.aspect = w / h; nephronCamera.updateProjectionMatrix(); nephronRenderer.setSize(w, h); }
+      }
+      resizeCanvasElement(document.getElementById('kidney-2d-canvas'));
+      resizeCanvasElement(document.getElementById('nephron-2d-canvas'));
+      resizeCanvasElement(document.getElementById('countercurrent-canvas'));
+      resizeCanvasElement(document.getElementById('hormone-canvas'));
+      resizeCanvasElement(document.getElementById('comparative-canvas'));
+    }
+
+    window.addEventListener('resize', handleResizeAll);
+
+    let lastTime = 0;
+    function mainAnimateLoop(time) {
+      requestAnimationFrame(mainAnimateLoop);
+      const dt = Math.min((time - lastTime) * 0.001, 0.05);
+      lastTime = time;
+
+      if (currentTab === 1) {
+        if (kidneyRenderMode === '3d' && kidneyRenderer && kidneyScene && kidneyCamera) {
+          if (isAnimatingKidneyCam) {
+            kidneyCamera.position.lerp(targetKidneyCamPos, 0.08);
+            kidneyControls.target.lerp(targetKidneyLookAt, 0.08);
+          }
+          if (isGlobalPlaying) {
+            kidneyBloodParticles.forEach(p => {
+              p.t = (p.t + dt * 0.32 * simSpeed * p.dir + 1) % 1;
+              p.mesh.position.copy(p.curve.getPointAt(p.t));
+            });
+            kidneyUrineParticles.forEach(p => {
+              p.t = (p.t + dt * 0.26 * simSpeed) % 1;
+              p.mesh.position.copy(p.curve.getPointAt(p.t));
+            });
+          }
+          kidneyControls.update();
+          kidneyRenderer.render(kidneyScene, kidneyCamera);
+          updateKidney3DHotspots();
+        } else {
+          renderKidney2D(time);
+        }
+      }
+
+      if (currentTab === 2) {
+        if (nephronRenderMode === '3d' && nephronRenderer && nephronScene && nephronCamera) {
+          if (isAnimatingNephronCam) {
+            nephronCamera.position.lerp(targetNephronCam, 0.08);
+            nephronControls.target.lerp(targetNephronLook, 0.08);
+          }
+          if (isGlobalPlaying) {
+            nephronParticles.forEach(p => {
+              p.t = (p.t + dt * 0.24 * simSpeed) % 1;
+              p.mesh.position.copy(p.curve.getPointAt(p.t));
+            });
+            if (podocyteZoomMode && podocyteMicroGroup) {
+              podocyteMicroGroup.rotation.y = Math.sin(time * 0.0005) * 0.25;
+            }
+          }
+          nephronControls.update();
+          nephronRenderer.render(nephronScene, nephronCamera);
+          updateNephron3DHotspots();
+        } else {
+          renderNephron2D(time);
+        }
+      }
+
+      if (currentTab === 3) renderCountercurrentCanvas(time);
+      if (currentTab === 4) renderHormoneCanvas(time, dt);
+      if (currentTab === 5) renderComparativeCanvas(time);
+    }
+
+    window.onload = function () {
+      populateKidneyList();
+      loadOrbitControlsSafe(function () {
+        initKidney3D();
+        initNephron3D();
+        handleResizeAll();
+      });
+      setup2DCanvasInteraction('kidney-2d-canvas', 'kidney');
+      setup2DCanvasInteraction('nephron-2d-canvas', 'nephron');
+      updateHydrationSlider(50);
+      renderHormoneStepsUI();
+      selectCompOrganism('planaria');
+      switchTab(1);
+      requestAnimationFrame(mainAnimateLoop);
+    };
+  </script>
+</body>
+</html>
